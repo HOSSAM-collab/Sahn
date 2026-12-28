@@ -50,12 +50,12 @@ summary{cursor:pointer;font-weight:700}
 <main id="app"></main>
 <script>
 const firebaseConfig = {
-  apiKey: "AIzaSyAUYa0v5ofjI1QdiAw25O2kTQD8T-OEoEY",
-  authDomain: "sahn-56372.firebaseapp.com",
-  projectId: "sahn-56372",
-  storageBucket: "sahn-56372.firebasestorage.app",
-  messagingSenderId: "1021381452707",
-  appId: "1:1021381452707:web:bcb8842fc8f63ff0967016"
+ apiKey: "AIzaSyAUYa0v5ofjI1QdiAw25O2kTQD8T-OEoEY",
+ authDomain: "sahn-56372.firebaseapp.com",
+ projectId: "sahn-56372",
+ storageBucket: "sahn-56372.firebasestorage.app",
+ messagingSenderId: "1021381452707",
+ appId: "1:1021381452707:web:bcb8842fc8f63ff0967016"
 };
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore();
@@ -79,21 +79,28 @@ const log=(a)=>{S.log.unshift({t:new Date().toISOString(),u:me?.name||'نظام'
 const opts=l=>l.map(x=>[x.id,x.name]);
 const acts=u=>u.acts||DEF[u.role];
 const can=a=>me&&(me.id==='a'||acts(me).includes(a));
-const canEditPass=t=>me&&(me.id==='a'||(me.role==='assist'&&t.id!=='a'));
-const canManageUser=t=>me&&(me.id==='a'||(me.role==='assist'&&t.id!=='a'));
+const canEditPass=t=>me&&(me.role==='admin'||(me.role==='assist'&&t.role!=='admin'));
+const canManageUser=t=>me&&(me.role==='admin'||(me.role==='assist'&&t.role!=='admin'));
 const tabs=u=>u.role==='admin'?PERMS:u.role==='assist'?PERMS.filter(p=>u.perms?.includes(p)||['الفواتير','الحسابات','المصروفات','المخزون','المرتبات','السجل','ملخص الشهر'].includes(p)):u.role==='partner'?['الفواتير','نصيبي','السجل']:u.role==='emp'?['الفواتير','حسابي']:['الفواتير'];
 const field=([n,l,t])=>`<label>${l}${Array.isArray(t)?`<select name="${n}" required>${t.map(o=>`<option value="${h(o[0])}">${h(o[1])}</option>`).join('')}</select>`:`<input name="${n}" type="${t||'text'}" ${t==='number'?'min="0" step="any"':''} required>`}</label>`;
 const form=(k,fs,btn,fn)=>{F[k]=fn;return `<form data-k="${k}">${fs.map(field).join('')}<button>${btn}</button></form>`};
 const act=(label,fn)=>{const k=id();A[k]=fn;return `<button data-a="${k}">${label}</button>`};
 let F={},A={};
 
-const toEmail=u=>u.replace(/[^a-zA-Z0-9._-]/g,'')+'@sahn.local';
+const toEmail=u=>u.replace(/[^a-zA-Z0-9._-]/g,'').toLowerCase()+'@sahn.local';
+
+// نسخة ثانية من Firebase عشان إنشاء حسابات من غير ما نخرج المدير
+let secAuth=null;
+function getSecAuth(){
+ if(!secAuth){const sec=firebase.initializeApp(firebaseConfig,'secondary');secAuth=sec.auth();}
+ return secAuth;
+}
 
 async function loadState(){
  stateDoc=db.collection('company').doc('state');
  const snap=await stateDoc.get();
  if(snap.exists){S=Object.assign(S,snap.data());}
- else{S.setup=true;S.u=[{id:'a',name:me.name||'المدير',login:me.login,role:'admin',active:true,salary:0,pct:0,perms:[]}];await stateDoc.set(JSON.parse(JSON.stringify(S)));}
+ else{S.setup=true;S.u=[{id:'a',uid:me.uid,name:me.name||'المدير',login:me.login,role:'admin',active:true,salary:0,pct:0,perms:[]}];await stateDoc.set(JSON.parse(JSON.stringify(S)));}
  if(unsub)unsub();
  unsub=stateDoc.onSnapshot(d=>{const v=d.data();if(v&&v.seq>=(S.seq||0)){S=Object.assign(S,v);render()}});
 }
@@ -143,7 +150,18 @@ views['المخزون']=()=>{const rows=stockSummary().map(x=>row(`<b>${h(x.p.na
 views['المصروفات']=()=>{const all=S.exp.filter(e=>e.m===M);return `<h3>إجمالي المصروفات: ${$(sum(all,e=>e.v))}</h3><div class="btn-row">${act('+ إضافة بند مصروف',()=>{const n=prompt('اسم البند؟');if(n&&!S.cats.includes(n)){S.cats.push(n);log('بند '+n)}})}</div>`+form('exp',[['cat','البند',S.cats.length?S.cats.map(c=>[c,c]):[['مصروف','مصروف']]],['v','المبلغ','number'],['date','التاريخ','date'],['note','بيان']],'إضافة',x=>{S.exp.push({id:id(),t:'مصروف',cat:x.cat,v:+x.v,m:x.date.slice(0,7),date:x.date,note:x.note});log('مصروف '+x.cat)})+all.slice().reverse().map(e=>row(`<small>${h(e.cat||'مصروف')}</small> ${h(e.note)} <small>${h(e.date)}</small>`,$(e.v)+' '+act('حذف',()=>{S.exp=S.exp.filter(x=>x!==e)}))).join('')};
 views['الحسابات']=()=>summary()+'<h3>ربح كل منتج</h3>'+S.products.map(p=>row(h(p.name),$(net(p.id)))).join('');
 views['المرتبات']=()=>{const list=S.u.filter(u=>['emp','partner','assist'].includes(u.role)&&u.active);if(!list.length)return '<p>ضيف مستخدمين الأول.</p>';return form('adj',[['uid','الشخص',opts(list)],['type','النوع',[['bonus','بونص'],['ded','خصم'],['adv','سلفة'],['days','خصم أيام'],['amt','خصم مبلغ']]],['v','القيمة','number'],['note','السبب']],'تسجيل',d=>{S.adj.push({uid:d.uid,type:d.type,v:+d.v,note:d.note,m:M})})+list.map(u=>salaryCard(u,true)).join('')};
-views['المستخدمين']=()=>form('user',[['name','الاسم'],['login','اسم الدخول'],['pass','كلمة السر','password'],['role','الدور',[['emp','موظف'],['partner','شريك'],['assist','مدير مساعد']]]],'إضافة',d=>{if(S.u.some(u=>u.login===d.login))return msg='مستخدم';S.u.push({id:id(),name:d.name,login:d.login,pass:d.pass,role:d.role,active:true,salary:0,pct:0,pid:'',pids:[],perms:[]})})+S.u.map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]})`,canManageUser(u)&&u.id!==me.id?act(u.active?'إيقاف':'تشغيل',()=>{u.active=!u.active})+' '+act('حذف',()=>{S.u=S.u.filter(x=>x!==u)}):'محمي')+(canEditPass(u)?` ${act('تغيير كلمة السر',()=>{const np=prompt('الجديدة؟');if(np)u.pass=np})}`:'')+(u.role==='emp'?row('المنتج',`<select data-u="${u.id}" data-f="pid">${S.products.map(p=>`<option value="${p.id}" ${p.id===u.pid?'selected':''}>${h(p.name)}</option>`).join('')}</select>`):'')+(u.role==='partner'?row('منتجاته',S.products.map(p=>`<label style="display:inline-block"><input type="checkbox" data-u="${u.id}" data-pp="${p.id}" ${u.pids?.includes(p.id)?'checked':''}> ${h(p.name)}</label>`).join(' ')):'')+(u.role==='assist'?row('الصلاحيات',`<div class="checks">${PERMS.map(p=>`<label><input type="checkbox" data-u="${u.id}" data-perm="${p}" ${u.perms?.includes(p)?'checked':''}> ${p}</label>`).join('')}</div>`):'')+(u.role!=='admin'?row('المرتب / النسبة',`<input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}" style="width:80px"> <input type="number" data-u="${u.id}" data-f="pct" value="${u.pct||0}" style="width:60px">`):'')).join('');
+views['المستخدمين']=()=>form('user',[['name','الاسم'],['login','اسم الدخول'],['pass','كلمة السر','password'],['role','الدور',[['emp','موظف'],['partner','شريك'],['assist','مدير مساعد']]]],'إضافة',async d=>{
+ if(S.u.some(u=>u.login===d.login))return msg='اسم المستخدم مستخدم';
+ if(d.pass.length<8)return msg='كلمة السر ضعيفة';
+ try{
+  const sa=getSecAuth();
+  const cred=await sa.createUserWithEmailAndPassword(toEmail(d.login),d.pass);
+  await db.collection('users').doc(cred.user.uid).set({role:d.role,active:true,name:d.name,username:d.login});
+  await sa.signOut();
+  S.u.push({id:cred.user.uid,uid:cred.user.uid,name:d.name,login:d.login,pass:'',role:d.role,active:true,salary:0,pct:0,pid:'',pids:[],perms:[]});
+  log('إضافة مستخدم '+d.name);
+ }catch(er){msg='فشل إنشاء الحساب: '+er.code}
+})+S.u.map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]})`,canManageUser(u)&&u.uid!==me.uid?act(u.active?'إيقاف':'تشغيل',()=>{u.active=!u.active})+' '+act('حذف',async()=>{S.u=S.u.filter(x=>x!==u);try{await db.collection('users').doc(u.uid).delete()}catch(e){}}):'محمي')+(canEditPass(u)?` ${act('تغيير كلمة السر',async()=>{const np=prompt('كلمة السر الجديدة (8+)؟');if(!np||np.length<8)return msg='كلمة السر ضعيفة';try{const sa=getSecAuth();const cred=await sa.signInWithEmailAndPassword(toEmail(u.login),prompt('كلمة السر الحالية؟'));await cred.user.updatePassword(np);await sa.signOut();if(u.uid===me.uid)await auth.currentUser.updatePassword(np);log('تغيير كلمة سر '+u.name)}catch(er){msg='فشل: '+er.code}}) }`:'' )+(u.role==='emp'?row('المنتج',`<select data-u="${u.id}" data-f="pid">${S.products.map(p=>`<option value="${p.id}" ${p.id===u.pid?'selected':''}>${h(p.name)}</option>`).join('')}</select>`):'')+(u.role==='partner'?row('منتجاته',S.products.map(p=>`<label style="display:inline-block"><input type="checkbox" data-u="${u.id}" data-pp="${p.id}" ${u.pids?.includes(p.id)?'checked':''}> ${h(p.name)}</label>`).join(' ')):'')+(u.role==='assist'?row('الصلاحيات',`<div class="checks">${PERMS.map(p=>`<label><input type="checkbox" data-u="${u.id}" data-perm="${p}" ${u.perms?.includes(p)?'checked':''}> ${p}</label>`).join('')}</div>`):'')+(u.role!=='admin'?row('المرتب / النسبة',`<input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}" style="width:80px"> <input type="number" data-u="${u.id}" data-f="pct" value="${u.pct||0}" style="width:60px">`):'')).join('');
 views['السجل']=()=>S.log.slice(0,400).map(l=>row(`<small>${new Date(l.t).toLocaleString('ar-EG')} — ${h(l.u)}: ${h(l.a)}</small>`)).join('')||'<p>مفيش سجل.</p>';
 views['نصيبي']=()=>{const sh=Math.max(0,totalNet())*(me.pct||0)/100;return `<p>نسبتك ${me.pct||0}% = <b class="big">${$(sh)}</b></p>`};
 views['حسابي']=()=>salaryCard(me,false);
@@ -183,8 +201,8 @@ app.addEventListener('click',async e=>{
   try{
    const cred=await auth.createUserWithEmailAndPassword(toEmail(login),p1);
    await db.collection('users').doc(cred.user.uid).set({role:'owner',active:true,name,username:login});
-   me={id:cred.user.uid,name,login,role:'admin',active:true,salary:0,pct:0,perms:[]};
-   S.u=[{id:'a',name,login,role:'admin',active:true,salary:0,pct:0,perms:[]}];
+   me={id:cred.user.uid,uid:cred.user.uid,name,login,role:'admin',active:true,salary:0,pct:0,perms:[]};
+   S.u=[{id:'a',uid:cred.user.uid,name,login,role:'admin',active:true,salary:0,pct:0,perms:[]}];
    S.setup=true;await loadState();needSetup=false;tab=tabs(me)[0];msg='';render();
   }catch(er){msg='فشل الإنشاء: '+er.code+' — '+er.message;render()}
   return;
@@ -198,13 +216,18 @@ app.addEventListener('click',async e=>{
    const uDoc=await db.collection('users').doc(cred.user.uid).get();
    if(!uDoc.exists){msg='الحساب مش موجود في قاعدة البيانات';return render()}
    const u=uDoc.data();
-   me={id:cred.user.uid,name:u.name||login,login:u.username||login,role:u.role==='owner'?'admin':'emp',active:true,salary:0,pct:0,perms:[]};
-   await loadState();tab=tabs(me)[0];msg='';render();
+   const role=u.role==='owner'?'admin':u.role;
+   me={id:cred.user.uid,uid:cred.user.uid,name:u.name||login,login:u.username||login,role,active:true,salary:0,pct:0,perms:[]};
+   await loadState();
+   // ربط مع S.u (لو موجود)
+   const su=S.u.find(x=>x.uid===cred.user.uid||x.login===login);
+   if(su){Object.assign(me,su);me.role=role;me.uid=cred.user.uid;}
+   tab=tabs(me)[0];msg='';render();
   }catch(er){msg='البيانات غلط: '+er.code;render()}
   return;
  }
  const b=e.target.closest('[data-a]');
- if(b){A[b.dataset.a]();saveState();render();return}
+ if(b){await A[b.dataset.a]();saveState();render();return}
 });
 app.addEventListener('submit',async e=>{e.preventDefault();const k=e.target.dataset.k;const data=Object.fromEntries(new FormData(e.target));await F[k](data);saveState();render()});
 app.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(t.id==='m')M=t.value||M;else if(t.id==='q')q=t.value;else if(t.id==='fs')fs=t.value;else if(d.s)by(S.inv,d.s).st=+t.value;else if(d.perm){const u=by(S.u,d.u);u.perms=u.perms||[];t.checked?u.perms.push(d.perm):u.perms=u.perms.filter(x=>x!==d.perm)}else if(d.pp){const u=by(S.u,d.u);u.pids=u.pids||[];t.checked?u.pids.push(d.pp):u.pids=u.pids.filter(x=>x!==d.pp)}else if(d.f&&by(S.u,d.u))by(S.u,d.u)[d.f]=d.f==='pid'?t.value:+t.value;else return;saveState();render()});
@@ -219,7 +242,7 @@ app.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(t.id==='m')M=t
 auth.onAuthStateChanged(async u=>{
  if(u){
   const ud=await db.collection('users').doc(u.uid).get();
-  if(ud.exists){const d=ud.data();me={id:u.uid,name:d.name||u.email,login:d.username||u.email,role:d.role==='owner'?'admin':'emp',active:true,salary:0,pct:0,perms:[]};await loadState();tab=tabs(me)[0]}
+  if(ud.exists){const d=ud.data();const role=d.role==='owner'?'admin':d.role;me={id:u.uid,uid:u.uid,name:d.name||u.email,login:d.username||u.email,role,active:true,salary:0,pct:0,perms:[]};await loadState();tab=tabs(me)[0]}
  }else{me=null}
  render();
 });
