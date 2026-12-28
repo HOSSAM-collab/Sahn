@@ -34,7 +34,6 @@ summary{cursor:pointer;font-weight:700}
 .warnbox{background:#fff3cd;border:1px solid #d4a017;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px}
 @media(prefers-color-scheme:dark){.warnbox{background:#3a2f10;border-color:#8a6b20}}
 .pill{display:inline-block;padding:2px 8px;border-radius:20px;background:var(--ac);color:var(--on);font-weight:700;font-size:12px}
-/* Drawer / Sidebar */
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:10px}
 .burger{font-size:18px;background:var(--ac);color:var(--on);border:none;border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:700}
 .drawer{position:fixed;top:0;right:-320px;width:280px;height:100vh;background:var(--card);border-left:2px solid var(--ac);z-index:999;transition:right .25s ease;display:flex;flex-direction:column;padding:12px;overflow-y:auto}
@@ -50,11 +49,11 @@ summary{cursor:pointer;font-weight:700}
 <aside class="drawer" id="dw"><h2>القائمة الجانبية</h2><div id="dwnav"></div></aside>
 <main id="app"></main>
 <script>
-const KEY='company-v13',ST=['جديد','اتشحن','اتسلم','مرتجع'],RL={admin:'مدير',assist:'مدير مساعد',partner:'شريك',emp:'موظف'};
+const KEY='company-v15',SKEY='company-session',ST=['جديد','اتشحن','اتسلم','مرتجع'],RL={admin:'مدير',assist:'مدير مساعد',partner:'شريك',emp:'موظف'};
 const DEF={emp:['إضافة فاتورة','يشوف حسابه'],partner:['يشوف حسابه'],assist:['إضافة فاتورة','تغيير الحالة','يشوف المكسب','يشوف حسابه','تعديل شحن'],admin:['إضافة فاتورة','تعديل فاتورة','حذف فاتورة','تغيير الحالة','يشوف المكسب','يشوف حسابه','تعديل شحن']};
 const ACTS=['إضافة فاتورة','تعديل فاتورة','حذف فاتورة','تغيير الحالة','يشوف المكسب','يشوف حسابه','تعديل شحن'];
 const PERMS=['الفواتير','الحسابات','المصروفات','المخزون','المرتبات','المستخدمين','المنتجات','السجل','الباك اب','ملخص الشهر'];
-const LOW_LIMIT=5,MAX_LOGIN=5;
+const LOW_LIMIT=5,MAX_LOGIN=5,SESSION_DAYS=30;
 
 let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!S.u){S={u:[],products:[],inv:[],adj:[],exp:[],paid:{},buy:[],log:[],seq:0,seq2:0,empty:[],stick:[],herb:[],mega:null,fb:null,setup:false,places:[],cats:[]}}
@@ -63,6 +62,15 @@ S.places=S.places||[];S.cats=S.cats||[];
 
 let me=null,tab='',M=new Date().toISOString().slice(0,7),msg='',ed=null,q='',fs='',megaConn=null,megaStatus='',fbConn=null,loginFails=0,lockUntil=0;
 let F={},A={};
+
+// ===== الجلسة (تسجيل الدخول المحفوظ) =====
+function saveSession(u){try{localStorage.setItem(SKEY,JSON.stringify({id:u.id,exp:Date.now()+SESSION_DAYS*86400000}))}catch(e){}}
+function clearSession(){try{localStorage.removeItem(SKEY)}catch(e){}}
+function loadSession(){
+ try{const s=JSON.parse(localStorage.getItem(SKEY));if(!s||!s.id||!s.exp||Date.now()>s.exp)return null;
+  const u=S.u.find(x=>x.id===s.id);if(!u||!u.active)return null;return u;
+ }catch(e){return null}
+}
 
 async function hashPass(pass,salt){
  const enc=new TextEncoder();
@@ -218,23 +226,17 @@ function allowedProducts(u){
 function addInvoice(){
  const myProds=allowedProducts(me);
  if(!myProds.length)return '<p class="bad">مفيش منتجات متاحة لحسابك. كلم المدير.</p>';
- const isAdmin=me.role==='admin'||me.role==='assist';
- const prodField=isAdmin||myProds.length>1?['pid','المنتج',opts(myProds)]:['pid','المنتج',[[myProds[0].id,myProds[0].name]]];
- return form('inv',[
-  ['name','اسم المرسل إليه'],
-  ['phone','تليفون 1','tel'],
-  ['phone2','تليفون 2 (اختياري)','tel'],
-  ['addr','العنوان'],
-  ['price','المبلغ المطلوب تحصيله','number'],
-  ...prodField,
-  ['qty','عدد العلب','number'],
-  ['note','ملاحظات الطرد']
- ],'إضافة الطرد',d=>{
-  const inv={id:id(),n:S.seq=S.seq+1,code:'SHP-'+(S.seq2=S.seq2+1).toString().padStart(5,'0'),invNo:'INV-'+(S.seq2).toString().padStart(5,'0'),
-   name:d.name,phone:d.phone,phone2:d.phone2||'',addr:d.addr,price:+d.price,pid:d.pid,item:by(S.products,d.pid).name,qty:+d.qty||1,
-   note:d.note,st:0,collected:false,by:me.id,date:new Date().toISOString().slice(0,10),ship:0,ret:0};
-  S.inv.push(inv);log('إضافة طرد '+inv.code+' فاتورة '+inv.invNo+' للعميل '+inv.name);
- });
+ return `<form data-k="inv">
+  <label>اسم المرسل إليه<input name="name" required></label>
+  <label>رقم التليفون<input name="phone" type="tel" required></label>
+  <label>رقم تليفون تاني (اختياري)<input name="phone2" type="tel"></label>
+  <label>العنوان<input name="addr" required></label>
+  <label>المنتج<select name="pid" required>${myProds.map(p=>`<option value="${p.id}">${h(p.name)}</option>`).join('')}</select></label>
+  <label>عدد العلب<input name="qty" type="number" min="1" step="1" required></label>
+  <label>المبلغ المطلوب تحصيله<input name="price" type="number" min="0" step="any" required></label>
+  <label>ملاحظات الطرد<input name="note"></label>
+  <button>إضافة الطرد</button>
+ </form>`;
 }
 views['الفواتير']=()=>{
  const all=(me.role==='admin'||me.role==='assist')?S.inv:me.role==='emp'?S.inv.filter(i=>i.by===me.id):S.inv;
@@ -356,19 +358,20 @@ function loginScreen(){
   const u=S.u.find(x=>x.login===d.l&&x.active);
   if(!u){loginFails++;if(loginFails>=MAX_LOGIN){lockUntil=Date.now()+60000;loginFails=0;msg='محاولات كتير، استنى دقيقة'}else msg='البيانات غلط';return}
   const hash=await hashPass(d.p,u.salt||'');
-  if(hash===u.pass){me=u;loginFails=0;tab=tabs(me)[0]||'';msg=''}
+  if(hash===u.pass){me=u;loginFails=0;tab=tabs(me)[0]||'';msg='';saveSession(u)}
   else{loginFails++;if(loginFails>=MAX_LOGIN){lockUntil=Date.now()+60000;loginFails=0;msg='محاولات كتير، استنى دقيقة'}else msg='البيانات غلط'}
  })}</div>`;
 }
 function render(){
  F={};A={};
  if(me&&!me.active)me=null;
+ if(!me){const s=loadSession();if(s){me=s;tab=tabs(me)[0]||''}}
  let out;
  if(!S.setup||!S.u.length)out=setup();
  else if(!me)out=loginScreen();
  else {
   const tb=tabs(me);
-  out=`<div class="topbar"><span><b>${h(me.name)} (${RL[me.role]})</b></span><span><input type="month" id="m" value="${M}"> ${act('خروج',()=>{me=null;ed=null})}</span><button class="burger" id="burger">☰ القائمة</button></div>`
+  out=`<div class="topbar"><span><b>${h(me.name)} (${RL[me.role]})</b></span><span><input type="month" id="m" value="${M}"> ${act('خروج',()=>{me=null;ed=null;clearSession()})}</span><button class="burger" id="burger">☰ القائمة</button></div>`
    +`<div class="row"><b>القسم الحالي: ${h(tab||'—')}</b></div>`
    +`${views[tab]?views[tab]():'<p>مفيش صلاحيات.</p>'}`;
   dwnav.innerHTML=`<h3>القائمة</h3>`+tb.map(t=>`<button data-tab="${h(t)}" class="${t===tab?'on':''}">${h(t)}</button>`).join('')+`<button data-tab="" style="background:var(--warn);color:#fff">إغلاق</button>`;
