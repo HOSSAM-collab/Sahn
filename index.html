@@ -1,7 +1,7 @@
 <!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>شركة كليوبترا</title>
 <style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#121712;color:#e6ede6;font:15px Cairo,Tahoma,sans-serif}main{max-width:780px;margin:auto;padding:12px}
 button,input,select{font:inherit;color:inherit;background:#1c231d;border:1px solid #2f3a31;border-radius:8px;padding:8px}button{cursor:pointer}form button,.on{background:#58b368;color:#06200c}
-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}label{display:grid;font-size:13px}nav{display:flex;gap:6px;overflow-x:auto;margin:8px 0}nav button{white-space:nowrap}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}label{display:grid;font-size:13px}nav{display:none;position:fixed;top:0;bottom:0;right:0;width:240px;overflow-y:auto;flex-direction:column;gap:6px;padding:12px;background:#1c231d;border-left:2px solid #58b368;z-index:9}nav.open{display:flex}#burger{float:right;margin-left:10px;font-size:20px}
 .row{background:#1c231d;border:1px solid #2f3a31;border-radius:10px;padding:10px;margin-bottom:8px}.bad{color:#e8665a}</style></head><body><main id="app">جاري التحميل…</main>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
@@ -12,7 +12,7 @@ firebase.initializeApp(C);
 const auth=firebase.auth(),db=firebase.firestore(),sec=firebase.initializeApp(C,'sec').auth();
 const app=document.getElementById('app'),ST=['جديد','اتشحن','اتسلم','مرتجع'],RL={owner:'المدير',assist:'مدير مساعد',partner:'شريك',emp:'موظف'},PERMS=['إضافة','تعديل','حذف','مالية','مستخدمين'];
 const TX=['مصروف','رأس مال','تمويل داخل','سداد تمويل','إيراد آخر','سحب الإدارة'],ITEMS={herb:'علب متعبية (أعشاب)',empty:'عبوات فارغة',stick:'استيكر'};
-let D,me,tab='الفواتير',M=today().slice(0,7),msg='',q='',ed=null,subs=[],setup=false,menu={},F={},A={},n=0;
+let D,me,tab='الفواتير',M=today().slice(0,7),msg='',q='',ed=null,subs=[],setup=false,menuOpen=false,F={},A={},n=0;
 function today(){return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'})}
 const h=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sum=(l,f)=>l.reduce((a,x)=>a+(+f(x)||0),0),$=v=>(Math.round(v*100)/100)+' ج';
@@ -119,14 +119,14 @@ function render(){
  const focus=document.activeElement?.name,fk=document.activeElement?.form?.dataset.k;F={};A={};n=0;let out;
  if(setup)out='<h2>إنشاء حساب المدير</h2>'+form('setup',[['name','الاسم'],['login','اسم الدخول'],['pass','كلمة السر (8+)','password']],'إنشاء',d=>createUser(d,'owner'));
  else if(!me)out='<h2>تسجيل الدخول</h2>'+form('login',[['login','اسم الدخول'],['pass','كلمة السر','password']],'دخول',async d=>{const s=await db.doc('logins/'+d.login.trim().replace(/\//g,'')).get();if(!s.exists)throw Error('بيانات غلط');await auth.signInWithEmailAndPassword(s.data().email,d.pass)});
- else{if(!tabs().includes(tab))tab='الفواتير';out=`<b>${h(me.name)} (${RL[me.role]})</b> <input type="month" id="m" value="${M}"> ${act('خروج',()=>auth.signOut())}<nav>${tabs().map(t=>act(t,()=>{tab=t;ed=null}).replace('<button',t===tab?'<button class="on"':'<button')).join('')}</nav>`+V[tab]()}
- app.innerHTML=`<h1>شركة كليوبترا</h1><p class="bad">${h(msg)}</p>`+out;
+ else{if(!tabs().includes(tab))tab='الفواتير';out=`<b>${h(me.name)} (${RL[me.role]})</b> <input type="month" id="m" value="${M}"> ${act('خروج',()=>auth.signOut())}<nav class="${menuOpen?'open':''}"><button type="button" data-menu>✕ إغلاق</button>${tabs().map(t=>act(t,()=>{tab=t;ed=null;menuOpen=false}).replace('<button',t===tab?'<button class="on"':'<button')).join('')}</nav>`+V[tab]()}
+ app.innerHTML=`${me&&!setup?'<button type="button" id="burger" data-menu aria-label="القائمة">☰</button>':''}<h1>شركة كليوبترا</h1><p class="bad">${h(msg)}</p>`+out;
  app.querySelectorAll('form').forEach(f=>{for(const[k,v]of Object.entries(keep[f.dataset.k]||{}))if(f[k]&&v)f[k].value=v});
  if(fk)app.querySelector(`[data-k="${fk}"] [name="${focus}"]`)?.focus();
 }
 const run=async f=>{msg='';try{await f()}catch(e){msg=e.code?'العملية فشلت: '+e.code:e.message}render()};
 app.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f)),b=f.querySelector('button');b.disabled=true;run(async()=>{const k=f.dataset.k;await F[k](d);const cur=app.querySelector(`[data-k="${k}"]`);if(cur)cur.dataset.k='done'}).finally(()=>b.disabled=false)});
-app.addEventListener('click',e=>{const a=e.target.dataset.a;if(a)run(A[a])});
+app.addEventListener('click',e=>{if(e.target.hasAttribute('data-menu')){menuOpen=!menuOpen;app.querySelector('nav').classList.toggle('open',menuOpen);return}const a=e.target.dataset.a;if(a)run(A[a])});
 app.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  if(t.id==='m'){M=t.value||M;publish();render()}
  else if(t.id==='q'){q=t.value;render()}
