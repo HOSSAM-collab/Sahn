@@ -87,52 +87,38 @@ const form=(k,fs,btn,fn)=>{F[k]=fn;return `<form data-k="${k}">${fs.map(field).j
 const act=(label,fn)=>{const k=id();A[k]=fn;return `<button data-a="${k}">${label}</button>`};
 let F={},A={};
 
-// اسم المستخدم -> إيميل داخلي
 const toEmail=u=>u.replace(/[^a-zA-Z0-9._-]/g,'')+'@sahn.local';
 
-// ===== Firestore =====
 async function loadState(){
  stateDoc=db.collection('company').doc('state');
  const snap=await stateDoc.get();
  if(snap.exists){S=Object.assign(S,snap.data());}
- else{S.setup=true;S.u=[{id:'a',name:me.name||'المدير',login:me.login,role:'admin',active:true,salary:0,pct:0,perms:[]}];await stateDoc.set(S);}
+ else{S.setup=true;S.u=[{id:'a',name:me.name||'المدير',login:me.login,role:'admin',active:true,salary:0,pct:0,perms:[]}];await stateDoc.set(JSON.parse(JSON.stringify(S)));}
  if(unsub)unsub();
  unsub=stateDoc.onSnapshot(d=>{const v=d.data();if(v&&v.seq>=(S.seq||0)){S=Object.assign(S,v);render()}});
 }
 async function saveState(){try{await db.collection('company').doc('state').set(JSON.parse(JSON.stringify(S)))}catch(e){msg='فشل الحفظ: '+e.message}}
 
-// ===== شاشات الدخول/الإعداد =====
 function setupScreen(){
  return `<div class="box"><h2>🚀 إعداد النظام لأول مرة</h2>
  <p class="muted">اعمل حساب المدير الأول (باسم مستخدم وكلمة سر).</p>
- ${form('setup',[['name','اسم المدير'],['login','اسم المستخدم'],['pass','كلمة السر (8+)','password'],['pass2','تأكيد كلمة السر','password']],'إنشاء حساب المدير',async d=>{
-  if(!d.name||!d.login)return msg='اكتب الاسم واسم المستخدم';
-  if(d.pass.length<8)return msg='كلمة السر ضعيفة (8 أحرف على الأقل)';
-  if(d.pass!==d.pass2)return msg='كلمة السر مش متطابقة';
-  try{
-   const cred=await auth.createUserWithEmailAndPassword(toEmail(d.login),d.pass);
-   await db.collection('users').doc(cred.user.uid).set({role:'owner',active:true,name:d.name,username:d.login});
-   me={id:cred.user.uid,name:d.name,login:d.login,role:'admin',active:true,salary:0,pct:0,perms:[]};
-   S.u=[{id:'a',name:d.name,login:d.login,role:'admin',active:true,salary:0,pct:0,perms:[]}];
-   S.setup=true;await loadState();tab=tabs(me)[0];msg='';render();
-  }catch(e){msg='فشل الإنشاء: '+e.message}
- })}</div>`;
+ <div class="box">
+  <label>اسم المدير<input id="suName" value="حسام الشويخ"></label>
+  <label>اسم المستخدم<input id="suLogin" value="hossam"></label>
+  <label>كلمة السر (8+)<input id="suPass" type="password"></label>
+  <label>تأكيد كلمة السر<input id="suPass2" type="password"></label>
+  <div class="btn-row"><button class="primary" id="createAdmin" type="button">إنشاء حساب المدير</button></div>
+ </div></div>`;
 }
 function loginScreen(){
  return `<div class="box"><h2>🔐 تسجيل الدخول</h2>
- ${form('login',[['login','اسم المستخدم'],['pass','كلمة السر','password']],'دخول',async d=>{
-  try{
-   const cred=await auth.signInWithEmailAndPassword(toEmail(d.login),d.pass);
-   const uDoc=await db.collection('users').doc(cred.user.uid).get();
-   if(!uDoc.exists)return msg='الحساب مش موجود في قاعدة البيانات';
-   const u=uDoc.data();
-   me={id:cred.user.uid,name:u.name||d.login,login:u.username||d.login,role:u.role==='owner'?'admin':'emp',active:true,salary:0,pct:0,perms:[]};
-   await loadState();tab=tabs(me)[0];msg='';render();
-  }catch(e){msg='البيانات غلط'}
- })}</div>`;
+ <div class="box">
+  <label>اسم المستخدم<input id="liLogin"></label>
+  <label>كلمة السر<input id="liPass" type="password"></label>
+  <div class="btn-row"><button class="primary" id="doLogin" type="button">دخول</button></div>
+ </div></div>`;
 }
 
-// ===== الحسابات =====
 const bonus=(u,t)=>S.adj.filter(x=>x.uid===u.id&&x.m===M&&x.type===t).reduce((s,x)=>s+x.v,0);
 const comm=i=>{const u=S.u.find(x=>x.id===i.by);return u&&u.role==='emp'?Math.max(0,i.price-(i.ship||0))*(u.pct||0)/100:0};
 const auto=u=>S.inv.filter(i=>i.st===2&&i.collected&&i.date.startsWith(M)&&i.by===u.id).reduce((s,i)=>s+comm(i),0);
@@ -148,7 +134,6 @@ function stockOf(pid){const e=sum(S.empty.filter(x=>x.pid===pid),x=>x.qty),st=su
 const stockSummary=()=>S.products.map(p=>{const x=stockOf(p.id);return {p,...x}});
 function lowStock(){const low=[];S.products.forEach(p=>{const x=stockOf(p.id);if(x.filled<=LOW_LIMIT)low.push(`${p.name}: متعبي ${x.filled}`);if(x.e>0&&x.emptyLeft<=LOW_LIMIT)low.push(`${p.name}: فارغ ${x.emptyLeft}`);if(x.st>0&&x.stickLeft<=LOW_LIMIT)low.push(`${p.name}: استيكر ${x.stickLeft}`)});return low}
 
-// ===== الواجهات =====
 const views={};
 function allowedProducts(u){if(u.role==='admin'||u.role==='assist')return S.products;if(u.role==='emp')return S.products.filter(p=>p.id===u.pid);if(u.role==='partner')return S.products.filter(p=>u.pids?.includes(p.id));return S.products}
 function addInvoice(){const myProds=allowedProducts(me);if(!myProds.length)return '<p class="bad">مفيش منتجات متاحة.</p>';return `<form data-k="inv"><label>اسم المرسل إليه<input name="name" required></label><label>رقم التليفون<input name="phone" type="tel" required></label><label>رقم تليفون تاني (اختياري)<input name="phone2" type="tel"></label><label>العنوان<input name="addr" required></label><label>المنتج<select name="pid" required>${myProds.map(p=>`<option value="${p.id}">${h(p.name)}</option>`).join('')}</select></label><label>عدد العلب<input name="qty" type="number" min="1" step="1" required></label><label>المبلغ المطلوب تحصيله<input name="price" type="number" min="0" step="any" required></label><label>ملاحظات الطرد<input name="note"></label><button>إضافة الطرد</button></form>`}
@@ -166,7 +151,6 @@ views['ملخص الشهر']=()=>`<h3>ملخص شهر ${h(M)}</h3>`+summary();
 views['الباك اب']=()=>`<div class="box"><h2>الباك اب محفوظ على Firebase تلقائياً</h2></div>`;
 function salaryCard(u,admin){const p=S.paid[u.id+M],left=due(u)-(p||0);const pay=()=>{S.fix=S.fix||{};S.fix[u.id+M]=fixed(u);S.paid[u.id+M]=due(u)};return row(`<b>${h(u.name)}</b><br>المستحق ${$(due(u))} — اتصرف ${$(p||0)}`,p!=null&&left<=0?'اتصرف':admin?act('صرف',pay):'الباقي '+$(left))}
 
-// ===== التشغيل =====
 const app=document.getElementById('app'),dwnav=document.getElementById('dwnav'),dw=document.getElementById('dw'),ov=document.getElementById('ov');
 const openDrawer=()=>{dw.classList.add('open');ov.classList.add('open')},closeDrawer=()=>{dw.classList.remove('open');ov.classList.remove('open')};
 ov.onclick=closeDrawer;dw.onclick=e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;closeDrawer();render()}};
@@ -185,11 +169,46 @@ function render(){
  app.insertAdjacentHTML('afterbegin','<h1>نظام إدارة الشركة</h1>');
  msg='';
 }
-app.addEventListener('click',e=>{if(e.target.id==='burger')return openDrawer();const b=e.target.closest('[data-a]');if(b){A[b.dataset.a]();saveState();render()}});
-app.addEventListener('submit',async e=>{e.preventDefault();const k=e.target.dataset.k;const data=Object.fromEntries(new FormData(e.target));if(k==='setup'||k==='login')return F[k](data);await F[k](data);saveState();render()});
+
+app.addEventListener('click',async e=>{
+ if(e.target.id==='burger'){openDrawer();return}
+ if(e.target.id==='createAdmin'){
+  const name=document.getElementById('suName').value.trim();
+  const login=document.getElementById('suLogin').value.trim();
+  const p1=document.getElementById('suPass').value;
+  const p2=document.getElementById('suPass2').value;
+  if(!name||!login){msg='اكتب الاسم واسم المستخدم';return render()}
+  if(p1.length<8){msg='كلمة السر ضعيفة (8 أحرف على الأقل)';return render()}
+  if(p1!==p2){msg='كلمة السر مش متطابقة';return render()}
+  try{
+   const cred=await auth.createUserWithEmailAndPassword(toEmail(login),p1);
+   await db.collection('users').doc(cred.user.uid).set({role:'owner',active:true,name,username:login});
+   me={id:cred.user.uid,name,login,role:'admin',active:true,salary:0,pct:0,perms:[]};
+   S.u=[{id:'a',name,login,role:'admin',active:true,salary:0,pct:0,perms:[]}];
+   S.setup=true;await loadState();needSetup=false;tab=tabs(me)[0];msg='';render();
+  }catch(er){msg='فشل الإنشاء: '+er.code+' — '+er.message;render()}
+  return;
+ }
+ if(e.target.id==='doLogin'){
+  const login=document.getElementById('liLogin').value.trim();
+  const pass=document.getElementById('liPass').value;
+  if(!login||!pass){msg='اكتب البيانات';return render()}
+  try{
+   const cred=await auth.signInWithEmailAndPassword(toEmail(login),pass);
+   const uDoc=await db.collection('users').doc(cred.user.uid).get();
+   if(!uDoc.exists){msg='الحساب مش موجود في قاعدة البيانات';return render()}
+   const u=uDoc.data();
+   me={id:cred.user.uid,name:u.name||login,login:u.username||login,role:u.role==='owner'?'admin':'emp',active:true,salary:0,pct:0,perms:[]};
+   await loadState();tab=tabs(me)[0];msg='';render();
+  }catch(er){msg='البيانات غلط: '+er.code;render()}
+  return;
+ }
+ const b=e.target.closest('[data-a]');
+ if(b){A[b.dataset.a]();saveState();render();return}
+});
+app.addEventListener('submit',async e=>{e.preventDefault();const k=e.target.dataset.k;const data=Object.fromEntries(new FormData(e.target));await F[k](data);saveState();render()});
 app.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(t.id==='m')M=t.value||M;else if(t.id==='q')q=t.value;else if(t.id==='fs')fs=t.value;else if(d.s)by(S.inv,d.s).st=+t.value;else if(d.perm){const u=by(S.u,d.u);u.perms=u.perms||[];t.checked?u.perms.push(d.perm):u.perms=u.perms.filter(x=>x!==d.perm)}else if(d.pp){const u=by(S.u,d.u);u.pids=u.pids||[];t.checked?u.pids.push(d.pp):u.pids=u.pids.filter(x=>x!==d.pp)}else if(d.f&&by(S.u,d.u))by(S.u,d.u)[d.f]=d.f==='pid'?t.value:+t.value;else return;saveState();render()});
 
-// فحص وجود owner
 (async()=>{
  try{
   const snap=await db.collection('users').where('role','==','owner').limit(1).get();
