@@ -13,7 +13,6 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:15px Cairo,sans-serif}
 main{max-width:820px;margin:auto;padding:12px}
 h1{font-size:20px;margin:6px 0}h2{font-size:17px}h3{font-size:15px;margin:14px 0 6px;color:var(--ac)}
-nav{display:flex;gap:6px;overflow-x:auto;margin:8px 0}
 button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 button{cursor:pointer;white-space:nowrap}
 button.on,form button,.primary{background:var(--ac);color:var(--on);border-color:var(--ac);font-weight:700}
@@ -35,9 +34,23 @@ summary{cursor:pointer;font-weight:700}
 .warnbox{background:#fff3cd;border:1px solid #d4a017;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px}
 @media(prefers-color-scheme:dark){.warnbox{background:#3a2f10;border-color:#8a6b20}}
 .pill{display:inline-block;padding:2px 8px;border-radius:20px;background:var(--ac);color:var(--on);font-weight:700;font-size:12px}
-</style></head><body><main id="app"></main>
+/* Drawer / Sidebar */
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:10px}
+.burger{font-size:18px;background:var(--ac);color:var(--on);border:none;border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:700}
+.drawer{position:fixed;top:0;right:-320px;width:280px;height:100vh;background:var(--card);border-left:2px solid var(--ac);z-index:999;transition:right .25s ease;display:flex;flex-direction:column;padding:12px;overflow-y:auto}
+.drawer.open{right:0}
+.drawer h2{font-size:16px;margin:0 0 10px;color:var(--ac)}
+.drawer button{width:100%;margin-bottom:6px;text-align:right}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:998;display:none}
+.overlay.open{display:block}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px;background:var(--bg);padding:8px;border-radius:8px;margin-top:6px}
+.checks label{display:flex;align-items:center;gap:6px;cursor:pointer}
+</style></head><body>
+<div class="overlay" id="ov"></div>
+<aside class="drawer" id="dw"><h2>القائمة الجانبية</h2><div id="dwnav"></div></aside>
+<main id="app"></main>
 <script>
-const KEY='company-v12',ST=['جديد','اتشحن','اتسلم','مرتجع'],RL={admin:'مدير',assist:'مدير مساعد',partner:'شريك',emp:'موظف'};
+const KEY='company-v13',ST=['جديد','اتشحن','اتسلم','مرتجع'],RL={admin:'مدير',assist:'مدير مساعد',partner:'شريك',emp:'موظف'};
 const DEF={emp:['إضافة فاتورة','يشوف حسابه'],partner:['يشوف حسابه'],assist:['إضافة فاتورة','تغيير الحالة','يشوف المكسب','يشوف حسابه','تعديل شحن'],admin:['إضافة فاتورة','تعديل فاتورة','حذف فاتورة','تغيير الحالة','يشوف المكسب','يشوف حسابه','تعديل شحن']};
 const ACTS=['إضافة فاتورة','تعديل فاتورة','حذف فاتورة','تغيير الحالة','يشوف المكسب','يشوف حسابه','تعديل شحن'];
 const PERMS=['الفواتير','الحسابات','المصروفات','المخزون','المرتبات','المستخدمين','المنتجات','السجل','الباك اب','ملخص الشهر'];
@@ -87,6 +100,8 @@ const tabs=u=>{
  if(u.role==='emp')return ['الفواتير','حسابي'];
  return ['الفواتير'];
 };
+const canEditPass=(target)=>me&&(me.id==='a'||(me.role==='assist'&&target.id!=='a'));
+const canManageUser=(target)=>me&&(me.id==='a'||(me.role==='assist'&&target.id!=='a'));
 
 function stockOf(pid){
  const e=sum(S.empty.filter(x=>x.pid===pid),x=>x.qty);
@@ -194,22 +209,29 @@ function summary(month=M){
 }
 
 const views={};
+function allowedProducts(u){
+ if(u.role==='admin'||u.role==='assist')return S.products;
+ if(u.role==='emp')return S.products.filter(p=>p.id===u.pid);
+ if(u.role==='partner')return S.products.filter(p=>u.pids?.includes(p.id));
+ return S.products;
+}
 function addInvoice(){
+ const myProds=allowedProducts(me);
+ if(!myProds.length)return '<p class="bad">مفيش منتجات متاحة لحسابك. كلم المدير.</p>';
  const isAdmin=me.role==='admin'||me.role==='assist';
- const myProd=me.pid?S.products.find(p=>p.id===me.pid):null;
- const prodField=isAdmin?['pid','المنتج',opts(S.products)]:['pid','المنتج',[[myProd?.id||'',myProd?.name||'غير محدد']]];
- if(!isAdmin&&!myProd)return '<p class="bad">مفيش منتج متسجل لحسابك. كلم المدير.</p>';
+ const prodField=isAdmin||myProds.length>1?['pid','المنتج',opts(myProds)]:['pid','المنتج',[[myProds[0].id,myProds[0].name]]];
  return form('inv',[
   ['name','اسم المرسل إليه'],
   ['phone','تليفون 1','tel'],
+  ['phone2','تليفون 2 (اختياري)','tel'],
   ['addr','العنوان'],
-  ['price','المطلوب تحويله شامل الشحن','number'],
+  ['price','المبلغ المطلوب تحصيله','number'],
   ...prodField,
   ['qty','عدد العلب','number'],
   ['note','ملاحظات الطرد']
  ],'إضافة الطرد',d=>{
   const inv={id:id(),n:S.seq=S.seq+1,code:'SHP-'+(S.seq2=S.seq2+1).toString().padStart(5,'0'),invNo:'INV-'+(S.seq2).toString().padStart(5,'0'),
-   name:d.name,phone:d.phone,addr:d.addr,price:+d.price,pid:d.pid,item:by(S.products,d.pid).name,qty:+d.qty||1,
+   name:d.name,phone:d.phone,phone2:d.phone2||'',addr:d.addr,price:+d.price,pid:d.pid,item:by(S.products,d.pid).name,qty:+d.qty||1,
    note:d.note,st:0,collected:false,by:me.id,date:new Date().toISOString().slice(0,10),ship:0,ret:0};
   S.inv.push(inv);log('إضافة طرد '+inv.code+' فاتورة '+inv.invNo+' للعميل '+inv.name);
  });
@@ -226,7 +248,7 @@ views['الفواتير']=()=>{
  +(me.role==='admin'?`<div class="btn-row">${act('حصلت من شركة الشحن',()=>{const v=+prompt('المبلغ اللي استلمته من شركة الشحن؟');if(v>0){S.exp.push({id:id(),t:'حصلت من الشحن',v,m:M,date:new Date().toISOString().slice(0,10),note:'تحصيل من شركة الشحن'});log('تحصيل من شركة الشحن '+v)}})}</div>`:'')
  +`<p><input id="q" value="${h(q)}" placeholder="بحث"> <select id="fs"><option value="">كل الحالات</option>${ST.map((t,n)=>`<option value="${n}" ${fs===String(n)?'selected':''}>${t}</option>`).join('')}</select></p>`
  +list.slice().sort((a,b)=>b.n-a.n).map(i=>row(
-  `<span class="pill">#${i.invNo||i.code}</span> <b>${h(i.name)}</b><br><small>${h(i.phone||'')} — ${h(i.addr||'')}</small><br><small>${h(i.item)} × ${i.qty||1} — ${$(i.price)}${can('يشوف المكسب')?` — صافي ${$(i.price-(i.ship||0)-comm(i))}`:''}</small><br><small class="muted">${i.date}، بواسطة ${h(by(S.u,i.by).name)} ${i.note?'— '+h(i.note):''} ${i.code?'— '+h(i.code):''}</small>`,
+  `<span class="pill">#${i.invNo||i.code}</span> <b>${h(i.name)}</b><br><small>${h(i.phone||'')} ${i.phone2?'/ '+h(i.phone2):''} — ${h(i.addr||'')}</small><br><small>${h(i.item)} × ${i.qty||1} — ${$(i.price)}${can('يشوف المكسب')?` — صافي ${$(i.price-(i.ship||0)-comm(i))}`:''}</small><br><small class="muted">${i.date}، بواسطة ${h(by(S.u,i.by).name)} ${i.note?'— '+h(i.note):''} ${i.code?'— '+h(i.code):''}</small>`,
   (can('تغيير الحالة')?`<select data-s="${i.id}">${ST.map((t,n)=>`<option value="${n}" ${n===i.st?'selected':''}>${t}</option>`).join('')}</select>`:ST[i.st])
   +(i.st===2&&can('تغيير الحالة')?` ${act(i.collected?'غير محصّل':'تم التحصيل',()=>{i.collected=!i.collected;log((i.collected?'تحصيل':'إلغاء تحصيل')+' '+i.invNo)})}`:'')
   +(i.st!==2&&can('تغيير الحالة')?` ${act('سلّمت بنفسي',()=>{i.st=2;i.collected=true;i.ship=0;log('تسليم يدوي '+i.invNo)})}`:'')
@@ -264,10 +286,13 @@ views['المستخدمين']=()=>form('user',[['name','الاسم'],['login','�
   if(S.u.some(u=>u.login===d.login))return msg='اسم الدخول مستخدم';
   if(!passOK(d.pass))return msg='كلمة السر ضعيفة (8 أحرف على الأقل، حروف وأرقام)';
   const salt=newSalt(),pass=await hashPass(d.pass,salt);
-  S.u.push({id:id(),name:d.name,login:d.login,pass,salt,role:d.role,active:true,salary:0,pct:0,pid:'',perms:[]});log('إضافة مستخدم '+d.name);save();render();
+  S.u.push({id:id(),name:d.name,login:d.login,pass,salt,role:d.role,active:true,salary:0,pct:0,pid:'',pids:[],perms:[]});log('إضافة مستخدم '+d.name);save();render();
  })
- +S.u.map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]})`,u.id===me.id||u.id==='a'?'محمي':act(u.active?'إيقاف':'تشغيل',()=>{u.active=!u.active})+' '+act('حذف',()=>{S.u=S.u.filter(x=>x!==u)})+(u.role==='assist'?` ${act('صلاحيات',()=>{const p=prompt('الصلاحيات: '+PERMS.join(','),u.perms?.join(',')||'');u.perms=p?p.split(',').map(x=>x.trim()):[]})}`:'')+(u.role!=='admin'?` ${act('خصم مبلغ',()=>{const v=+prompt('المبلغ؟');if(v)S.adj.push({uid:u.id,type:'ded',v,note:'خصم إداري',m:M})})}`:''))
+ +S.u.map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]})`,canManageUser(u)&&u.id!==me.id?act(u.active?'إيقاف':'تشغيل',()=>{u.active=!u.active})+' '+act('حذف',()=>{S.u=S.u.filter(x=>x!==u)})+(u.role!=='admin'?` ${act('خصم مبلغ',()=>{const v=+prompt('المبلغ؟');if(v)S.adj.push({uid:u.id,type:'ded',v,note:'خصم إداري',m:M})})}`:''):'محمي')
+ +(canEditPass(u)?` ${act('تغيير كلمة السر',async()=>{const np=prompt('كلمة السر الجديدة (8+ حروف وأرقام)؟');if(!np)return;if(!passOK(np))return msg='كلمة السر ضعيفة';const salt=newSalt(),pass=await hashPass(np,salt);u.pass=pass;u.salt=salt;log('تغيير كلمة سر '+u.name);save();render()})}`:'')
  +(u.role==='emp'?row('المنتج الخاص به',`<select data-u="${u.id}" data-f="pid">${S.products.map(p=>`<option value="${p.id}" ${p.id===u.pid?'selected':''}>${h(p.name)}</option>`).join('')}</select>`):'')
+ +(u.role==='partner'?row('منتجاته',S.products.map(p=>`<label style="display:inline-block;margin:2px"><input type="checkbox" data-u="${u.id}" data-pp="${p.id}" ${u.pids?.includes(p.id)?'checked':''}> ${h(p.name)}</label>`).join(' ')):'')
+ +(u.role==='assist'?row('الصلاحيات',`<div class="checks">${PERMS.map(p=>`<label><input type="checkbox" data-u="${u.id}" data-perm="${p}" ${u.perms?.includes(p)?'checked':''}> ${p}</label>`).join('')}</div>`):'')
  +(u.role==='emp'||u.role==='partner'||u.role==='assist'?row('المرتب / النسبة',`<input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}" style="width:90px" placeholder="المرتب"> <input type="number" data-u="${u.id}" data-f="pct" value="${u.pct||0}" style="width:70px" placeholder="%">`):'')).join('');
 views['السجل']=()=>S.log.slice(0,400).map(l=>row(`<small>${new Date(l.t).toLocaleString('ar-EG')} — ${h(l.u)}: ${h(l.a)}</small>`)).join('')||'<p>مفيش سجل.</p>';
 views['نصيبي']=()=>{
@@ -341,14 +366,25 @@ function render(){
  let out;
  if(!S.setup||!S.u.length)out=setup();
  else if(!me)out=loginScreen();
- else out=`<div class="row"><b>${h(me.name)} (${RL[me.role]})</b><span><input type="month" id="m" value="${M}"> ${act('خروج',()=>{me=null;ed=null})}</span></div><nav>${tabs(me).map(t=>act(t,()=>tab=t).replace('<button',`<button class="${t===tab?'on':''}"`)).join('')}</nav>${views[tab]?views[tab]():'<p>مفيش صلاحيات.</p>'}`;
+ else {
+  const tb=tabs(me);
+  out=`<div class="topbar"><span><b>${h(me.name)} (${RL[me.role]})</b></span><span><input type="month" id="m" value="${M}"> ${act('خروج',()=>{me=null;ed=null})}</span><button class="burger" id="burger">☰ القائمة</button></div>`
+   +`<div class="row"><b>القسم الحالي: ${h(tab||'—')}</b></div>`
+   +`${views[tab]?views[tab]():'<p>مفيش صلاحيات.</p>'}`;
+  dwnav.innerHTML=`<h3>القائمة</h3>`+tb.map(t=>`<button data-tab="${h(t)}" class="${t===tab?'on':''}">${h(t)}</button>`).join('')+`<button data-tab="" style="background:var(--warn);color:#fff">إغلاق</button>`;
+ }
  app.innerHTML=`${msg?`<p class="bad">${h(msg)}</p>`:''}`+out;
  app.insertAdjacentHTML('afterbegin','<h1>نظام إدارة الشركة</h1>');
  msg='';
 }
-const app=document.getElementById('app');
-app.addEventListener('submit',async e=>{e.preventDefault();const k=e.target.dataset.k;const data=Object.fromEntries(new FormData(e.target));await F[k](data);save();render()});
+const app=document.getElementById('app'),dwnav=document.getElementById('dwnav'),dw=document.getElementById('dw'),ov=document.getElementById('ov');
+const openDrawer=()=>{dw.classList.add('open');ov.classList.add('open')};
+const closeDrawer=()=>{dw.classList.remove('open');ov.classList.remove('open')};
+ov.addEventListener('click',closeDrawer);
+dw.addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;closeDrawer();render()}});
+
 app.addEventListener('click',e=>{
+ if(e.target.id==='burger'){openDrawer();return}
  const b=e.target.closest('[data-a]');
  if(b){A[b.dataset.a]();save();render();return}
  if(e.target.id==='megaSave'){
@@ -369,11 +405,14 @@ app.addEventListener('click',e=>{
  if(e.target.id==='download'){const b=new Blob([JSON.stringify(sanitizeState())],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='backup.json';a.click()}
  if(e.target.id==='upload'){const f=document.createElement('input');f.type='file';f.onchange=async()=>{const t=await f.files[0].text();S=JSON.parse(t);localStorage.setItem(KEY,JSON.stringify(S));render()};f.click()}
 });
+app.addEventListener('submit',async e=>{e.preventDefault();const k=e.target.dataset.k;const data=Object.fromEntries(new FormData(e.target));await F[k](data);save();render()});
 app.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  if(t.id==='m')M=t.value||M;
  else if(t.id==='q')q=t.value;
  else if(t.id==='fs')fs=t.value;
  else if(d.s)by(S.inv,d.s).st=+t.value;
+ else if(d.perm){const u=by(S.u,d.u);u.perms=u.perms||[];if(t.checked){if(!u.perms.includes(d.perm))u.perms.push(d.perm)}else u.perms=u.perms.filter(x=>x!==d.perm)}
+ else if(d.pp){const u=by(S.u,d.u);u.pids=u.pids||[];if(t.checked){if(!u.pids.includes(d.pp))u.pids.push(d.pp)}else u.pids=u.pids.filter(x=>x!==d.pp)}
  else if(d.f&&by(S.u,d.u))by(S.u,d.u)[d.f]=d.f==='pid'?t.value:+t.value;
  else return;
  save();render()});
