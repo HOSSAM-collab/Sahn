@@ -78,7 +78,7 @@ const row=(a,b='')=>`<div class="row"><span>${a}</span><span>${b}</span></div>`;
 const log=(a)=>{S.log.unshift({t:new Date().toISOString(),u:me?.name||'نظام',a});if(S.log.length>3000)S.log.length=3000};
 const opts=l=>l.map(x=>[x.id,x.name]);
 const acts=u=>u.acts||DEF[u.role];
-const can=a=>me&&(me.id==='a'||acts(me).includes(a));
+const can=a=>me&&(me.role==='admin'||acts(me).includes(a));
 const canEditPass=t=>me&&(me.role==='admin'||(me.role==='assist'&&t.role!=='admin'));
 const canManageUser=t=>me&&(me.role==='admin'||(me.role==='assist'&&t.role!=='admin'));
 const tabs=u=>u.role==='admin'?PERMS:u.role==='assist'?PERMS.filter(p=>u.perms?.includes(p)||['الفواتير','الحسابات','المصروفات','المخزون','المرتبات','السجل','ملخص الشهر'].includes(p)):u.role==='partner'?['الفواتير','نصيبي','السجل']:u.role==='emp'?['الفواتير','حسابي']:['الفواتير'];
@@ -87,13 +87,16 @@ const form=(k,fs,btn,fn)=>{F[k]=fn;return `<form data-k="${k}">${fs.map(field).j
 const act=(label,fn)=>{const k=id();A[k]=fn;return `<button data-a="${k}">${label}</button>`};
 let F={},A={};
 
-const toEmail=u=>u.replace(/[^a-zA-Z0-9._-]/g,'').toLowerCase()+'@sahn.local';
+// إيميل داخلي عشوائي لأي اسم
+const makeEmail=()=>'u_'+Math.random().toString(36).slice(2,10)+'@sahn.local';
 
-// نسخة ثانية من Firebase عشان إنشاء حسابات من غير ما نخرج المدير
 let secAuth=null;
-function getSecAuth(){
- if(!secAuth){const sec=firebase.initializeApp(firebaseConfig,'secondary');secAuth=sec.auth();}
- return secAuth;
+function getSecAuth(){if(!secAuth){const sec=firebase.initializeApp(firebaseConfig,'secondary');secAuth=sec.auth();}return secAuth;}
+
+async function findUserByUsername(username){
+ const snap=await db.collection('users').where('username','==',username).limit(1).get();
+ if(snap.empty)return null;
+ return {uid:snap.docs[0].id,...snap.docs[0].data()};
 }
 
 async function loadState(){
@@ -111,7 +114,7 @@ function setupScreen(){
  <p class="muted">اعمل حساب المدير الأول (باسم مستخدم وكلمة سر).</p>
  <div class="box">
   <label>اسم المدير<input id="suName" value="حسام الشويخ"></label>
-  <label>اسم المستخدم<input id="suLogin" value="hossam"></label>
+  <label>اسم المستخدم (أي اسم)<input id="suLogin" value="حسام"></label>
   <label>كلمة السر (8+)<input id="suPass" type="password"></label>
   <label>تأكيد كلمة السر<input id="suPass2" type="password"></label>
   <div class="btn-row"><button class="primary" id="createAdmin" type="button">إنشاء حساب المدير</button></div>
@@ -155,13 +158,14 @@ views['المستخدمين']=()=>form('user',[['name','الاسم'],['login','�
  if(d.pass.length<8)return msg='كلمة السر ضعيفة';
  try{
   const sa=getSecAuth();
-  const cred=await sa.createUserWithEmailAndPassword(toEmail(d.login),d.pass);
-  await db.collection('users').doc(cred.user.uid).set({role:d.role,active:true,name:d.name,username:d.login});
+  const email=makeEmail();
+  const cred=await sa.createUserWithEmailAndPassword(email,d.pass);
+  await db.collection('users').doc(cred.user.uid).set({role:d.role,active:true,name:d.name,username:d.login,email});
   await sa.signOut();
-  S.u.push({id:cred.user.uid,uid:cred.user.uid,name:d.name,login:d.login,pass:'',role:d.role,active:true,salary:0,pct:0,pid:'',pids:[],perms:[]});
+  S.u.push({id:cred.user.uid,uid:cred.user.uid,email,name:d.name,login:d.login,pass:'',role:d.role,active:true,salary:0,pct:0,pid:'',pids:[],perms:[]});
   log('إضافة مستخدم '+d.name);
  }catch(er){msg='فشل إنشاء الحساب: '+er.code}
-})+S.u.map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]})`,canManageUser(u)&&u.uid!==me.uid?act(u.active?'إيقاف':'تشغيل',()=>{u.active=!u.active})+' '+act('حذف',async()=>{S.u=S.u.filter(x=>x!==u);try{await db.collection('users').doc(u.uid).delete()}catch(e){}}):'محمي')+(canEditPass(u)?` ${act('تغيير كلمة السر',async()=>{const np=prompt('كلمة السر الجديدة (8+)؟');if(!np||np.length<8)return msg='كلمة السر ضعيفة';try{const sa=getSecAuth();const cred=await sa.signInWithEmailAndPassword(toEmail(u.login),prompt('كلمة السر الحالية؟'));await cred.user.updatePassword(np);await sa.signOut();if(u.uid===me.uid)await auth.currentUser.updatePassword(np);log('تغيير كلمة سر '+u.name)}catch(er){msg='فشل: '+er.code}}) }`:'' )+(u.role==='emp'?row('المنتج',`<select data-u="${u.id}" data-f="pid">${S.products.map(p=>`<option value="${p.id}" ${p.id===u.pid?'selected':''}>${h(p.name)}</option>`).join('')}</select>`):'')+(u.role==='partner'?row('منتجاته',S.products.map(p=>`<label style="display:inline-block"><input type="checkbox" data-u="${u.id}" data-pp="${p.id}" ${u.pids?.includes(p.id)?'checked':''}> ${h(p.name)}</label>`).join(' ')):'')+(u.role==='assist'?row('الصلاحيات',`<div class="checks">${PERMS.map(p=>`<label><input type="checkbox" data-u="${u.id}" data-perm="${p}" ${u.perms?.includes(p)?'checked':''}> ${p}</label>`).join('')}</div>`):'')+(u.role!=='admin'?row('المرتب / النسبة',`<input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}" style="width:80px"> <input type="number" data-u="${u.id}" data-f="pct" value="${u.pct||0}" style="width:60px">`):'')).join('');
+})+S.u.map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]})`,canManageUser(u)&&u.uid!==me.uid?act(u.active?'إيقاف':'تشغيل',()=>{u.active=!u.active})+' '+act('حذف',async()=>{S.u=S.u.filter(x=>x!==u);try{await db.collection('users').doc(u.uid).delete()}catch(e){}}):'محمي')+(canEditPass(u)?` ${act('تغيير كلمة السر',async()=>{const np=prompt('كلمة السر الجديدة (8+)؟');if(!np||np.length<8)return msg='كلمة السر ضعيفة';try{const sa=getSecAuth();const email=u.email||(await findUserByUsername(u.login))?.email;if(!email)return msg='مش لاقي بيانات الحساب';const cred=await sa.signInWithEmailAndPassword(email,prompt('كلمة السر الحالية؟'));await cred.user.updatePassword(np);await sa.signOut();log('تغيير كلمة سر '+u.name)}catch(er){msg='فشل: '+er.code}})}`:'' )+(u.role==='emp'?row('المنتج',`<select data-u="${u.id}" data-f="pid">${S.products.map(p=>`<option value="${p.id}" ${p.id===u.pid?'selected':''}>${h(p.name)}</option>`).join('')}</select>`):'')+(u.role==='partner'?row('منتجاته',S.products.map(p=>`<label style="display:inline-block"><input type="checkbox" data-u="${u.id}" data-pp="${p.id}" ${u.pids?.includes(p.id)?'checked':''}> ${h(p.name)}</label>`).join(' ')):'')+(u.role==='assist'?row('الصلاحيات',`<div class="checks">${PERMS.map(p=>`<label><input type="checkbox" data-u="${u.id}" data-perm="${p}" ${u.perms?.includes(p)?'checked':''}> ${p}</label>`).join('')}</div>`):'')+(u.role!=='admin'?row('المرتب / النسبة',`<input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}" style="width:80px"> <input type="number" data-u="${u.id}" data-f="pct" value="${u.pct||0}" style="width:60px">`):'')).join('');
 views['السجل']=()=>S.log.slice(0,400).map(l=>row(`<small>${new Date(l.t).toLocaleString('ar-EG')} — ${h(l.u)}: ${h(l.a)}</small>`)).join('')||'<p>مفيش سجل.</p>';
 views['نصيبي']=()=>{const sh=Math.max(0,totalNet())*(me.pct||0)/100;return `<p>نسبتك ${me.pct||0}% = <b class="big">${$(sh)}</b></p>`};
 views['حسابي']=()=>salaryCard(me,false);
@@ -199,10 +203,11 @@ app.addEventListener('click',async e=>{
   if(p1.length<8){msg='كلمة السر ضعيفة (8 أحرف على الأقل)';return render()}
   if(p1!==p2){msg='كلمة السر مش متطابقة';return render()}
   try{
-   const cred=await auth.createUserWithEmailAndPassword(toEmail(login),p1);
-   await db.collection('users').doc(cred.user.uid).set({role:'owner',active:true,name,username:login});
-   me={id:cred.user.uid,uid:cred.user.uid,name,login,role:'admin',active:true,salary:0,pct:0,perms:[]};
-   S.u=[{id:'a',uid:cred.user.uid,name,login,role:'admin',active:true,salary:0,pct:0,perms:[]}];
+   const email=makeEmail();
+   const cred=await auth.createUserWithEmailAndPassword(email,p1);
+   await db.collection('users').doc(cred.user.uid).set({role:'owner',active:true,name,username:login,email});
+   me={id:cred.user.uid,uid:cred.user.uid,email,name,login,role:'admin',active:true,salary:0,pct:0,perms:[]};
+   S.u=[{id:'a',uid:cred.user.uid,email,name,login,role:'admin',active:true,salary:0,pct:0,perms:[]}];
    S.setup=true;await loadState();needSetup=false;tab=tabs(me)[0];msg='';render();
   }catch(er){msg='فشل الإنشاء: '+er.code+' — '+er.message;render()}
   return;
@@ -212,14 +217,12 @@ app.addEventListener('click',async e=>{
   const pass=document.getElementById('liPass').value;
   if(!login||!pass){msg='اكتب البيانات';return render()}
   try{
-   const cred=await auth.signInWithEmailAndPassword(toEmail(login),pass);
-   const uDoc=await db.collection('users').doc(cred.user.uid).get();
-   if(!uDoc.exists){msg='الحساب مش موجود في قاعدة البيانات';return render()}
-   const u=uDoc.data();
-   const role=u.role==='owner'?'admin':u.role;
-   me={id:cred.user.uid,uid:cred.user.uid,name:u.name||login,login:u.username||login,role,active:true,salary:0,pct:0,perms:[]};
+   const uData=await findUserByUsername(login);
+   if(!uData||!uData.email){msg='اسم المستخدم مش موجود';return render()}
+   const cred=await auth.signInWithEmailAndPassword(uData.email,pass);
+   const role=uData.role==='owner'?'admin':uData.role;
+   me={id:cred.user.uid,uid:cred.user.uid,email:uData.email,name:uData.name||login,login:uData.username||login,role,active:true,salary:0,pct:0,perms:[]};
    await loadState();
-   // ربط مع S.u (لو موجود)
    const su=S.u.find(x=>x.uid===cred.user.uid||x.login===login);
    if(su){Object.assign(me,su);me.role=role;me.uid=cred.user.uid;}
    tab=tabs(me)[0];msg='';render();
@@ -242,7 +245,7 @@ app.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(t.id==='m')M=t
 auth.onAuthStateChanged(async u=>{
  if(u){
   const ud=await db.collection('users').doc(u.uid).get();
-  if(ud.exists){const d=ud.data();const role=d.role==='owner'?'admin':d.role;me={id:u.uid,uid:u.uid,name:d.name||u.email,login:d.username||u.email,role,active:true,salary:0,pct:0,perms:[]};await loadState();tab=tabs(me)[0]}
+  if(ud.exists){const d=ud.data();const role=d.role==='owner'?'admin':d.role;me={id:u.uid,uid:u.uid,email:d.email,name:d.name||u.email,login:d.username||u.email,role,active:true,salary:0,pct:0,perms:[]};await loadState();tab=tabs(me)[0]}
  }else{me=null}
  render();
 });
