@@ -15,6 +15,8 @@ const TX=['مصروف','رأس مال','تمويل داخل','سداد تموي�
 let D,me,tab='الفواتير',M=today().slice(0,7),msg='',q='',ed=null,subs=[],setup=false,menuOpen=false,who='',F={},A={},n=0;
 function today(){return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'})}
 const h=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// يقبل الأرقام العربي والهندي
+const toNum=v=>Number(String(v).trim().replace(/[٠-٩۰-۹]/g,c=>c.charCodeAt(0)&15).replace(/[٫,]/g,'.'));
 const sum=(l,f)=>l.reduce((a,x)=>a+(+f(x)||0),0),$=v=>(Math.round(v*100)/100)+' ج';
 const is=p=>me.role==='owner'||(me.perms||[]).includes(p),fin=()=>me.role==='owner'||(me.role==='assist'&&is('مالية')),mgr=()=>me.role==='owner'||(me.role==='assist'&&is('مستخدمين'));
 const nm=(l,i)=>(D[l].find(x=>x.id===i)||{}).name||'—';
@@ -75,13 +77,15 @@ const V={
   const people=[...new Map(D.inv.map(i=>[i.by,i.byName]))];
   return f+`<input id="q" value="${h(q)}" placeholder="بحث"> <select id="who">${sel([['','كل المستخدمين'],...people],who)}</select><p>${ST.map((t,k)=>t+': '+l.filter(i=>i.st===k).length).join(' | ')}</p>`+l.map(i=>{
    const edit=fin()||(is('تعديل')&&i.st===0);
-   return row(`<b>#${i.no} ${h(i.name)}</b> — ${ST[i.st]}${i.self?' (سلّمناها بنفسنا)':''}<br>${h(i.phone)}${i.phone2?' / '+h(i.phone2):''}، ${h(i.addr)}<br>${h(nm('products',i.pid))} × ${i.qty}، ${$(i.price)}<br><b>ضافها: ${h(i.byName)}</b><br><small>${i.date} ${h(i.note)}</small><br>`+
-   (fin()?`<select data-st="${i.id}">${sel(ST.map((t,k)=>[String(k),t]),String(i.st))}</select> `+(i.st!==2?act('سلّمتها بنفسي',()=>setStatus({...i,ship:0},2,true)):'')+act('شحن '+$(i.ship),async()=>{const v=prompt('سعر الشحن علينا',i.ship);if(v!==null&&+v>=0){await db.doc('inv/'+i.id).update({ship:+v});if(i.st>1)await setStatus({...i,ship:+v},i.st,i.self)}}):'')+
+   return row(`<b>#${i.no} ${h(i.name)}</b> — ${ST[i.st]}${i.self?' (سلّمناها بنفسنا)':''}<br>${h(i.phone)}${i.phone2?' / '+h(i.phone2):''}، ${h(i.addr)}<br>${h(nm('products',i.pid))} × ${i.qty}، ${$(i.price)}${i.ship?`<br>شحن ${$(i.ship)}، الصافي بعد الشحن ${$((i.st===3?0:i.price)-i.ship)}`:''}<br><b>ضافها: ${h(i.byName)}</b><br><small>${i.date} ${h(i.note)}</small><br>`+
+   (fin()?`<select data-st="${i.id}">${sel(ST.map((t,k)=>[String(k),t]),String(i.st))}</select> `+(i.st!==2?act('سلّمتها بنفسي',()=>setStatus({...i,ship:0},2,true)):'')+(i.self?'':` الشحن <input type="text" inputmode="decimal" data-ship="${i.id}" value="${i.ship||''}" placeholder="0" style="width:80px">`):'')+
    (edit?act('تعديل',()=>{ed=i.id;scrollTo(0,0)}):'')+(is('حذف')?act('حذف',async()=>{if(confirm('تحذف الفاتورة؟')){await db.doc('inv/'+i.id).delete();if(fin())await db.doc('costs/'+i.id).delete();log('حذف فاتورة '+i.no)}}):''))}).join('');
  },
  'الملخص':()=>{const open=D.inv.filter(i=>i.st<2);
   return row(`رصيد الخزنة: <b>${$(cash())}</b><br>صافي ربح الشهر: <b>${$(net())}</b><br>باقي لي عند شركة الشحن: <b>${$(owed())}</b><br>طلبات لسه ما اتسلمتش: ${$(sum(open,i=>i.price))}`)+D.products.map(p=>row(h(p.name)+': '+$(net(p.id)))).join('');},
- 'شركة الشحن':()=>row(`صافي المستحق من أول يوم: ${$(courierNet())}<br>حصّلت: ${$(received())}<br>فاضلي: <b>${$(owed())}</b>`)+form('recv',[['v','المبلغ اللي استلمته','number'],['date','التاريخ','date',today()],['note','ملاحظات']],'تسجيل المبلغ',d=>{const v=+d.v;if(!(v>0))throw Error('اكتب مبلغ صحيح');if(v>owed()&&!confirm('المبلغ أكبر من الباقي، تسجله؟'))return;return db.collection('tx').add({t:'تحصيل شحن',v,date:d.date,note:d.note,m:d.date.slice(0,7)})})+txList(x=>x.t==='تحصيل شحن'),
+  'شركة الشحن':()=>{const L=(t,f)=>{const l=D.inv.filter(i=>!i.self&&f(i));return `${t}: ${l.length} طرد، شحن <b>${$(sum(l,i=>i.ship))}</b><br>`};
+  const noShip=D.inv.filter(i=>!i.self&&i.st>1&&!i.ship).length;
+  return row('<b>الشحن اللي شركة الشحن أخدته</b><br>'+L('المستلمة',i=>i.st===2)+L('المرتجعة',i=>i.st===3)+L('الإجمالي',i=>i.st>1)+L('لسه في الطريق (ما اتخصمش)',i=>i.st===1)+(noShip?`<span class="bad">${noShip} طرد متسلم أو مرتجع من غير سعر شحن</span>`:''))+row(`تمن المستلم ${$(sum(D.inv.filter(i=>i.st===2&&!i.self),i=>i.price))}، ناقص شحن المستلم والمرتجع<br>صافي المستحق من أول يوم: ${$(courierNet())}<br>حصّلت: ${$(received())}<br>فاضلي: <b>${$(owed())}</b>`)+form('recv',[['v','المبلغ اللي استلمته','number'],['date','التاريخ','date',today()],['note','ملاحظات']],'تسجيل المبلغ',d=>{const v=+d.v;if(!(v>0))throw Error('اكتب مبلغ صحيح');if(v>owed()&&!confirm('المبلغ أكبر من الباقي، تسجله؟'))return;return db.collection('tx').add({t:'تحصيل شحن',v,date:d.date,note:d.note,m:d.date.slice(0,7)})})+txList(x=>x.t==='تحصيل شحن')},
  'المصروفات':()=>form('tx',[['t','النوع',TX.map(t=>[t,t])],['cat','التصنيف',['إعلانات','مواصلات','هوالك','أخرى'].map(t=>[t,t])],['pid','على',[['all','كل المنتجات'],...prods()]],['v','المبلغ','number'],['date','التاريخ','date',today()],['note','بيان']],'إضافة',d=>db.collection('tx').add({...d,v:+d.v,m:d.date.slice(0,7)}))+txList(x=>x.t!=='شراء'&&x.t!=='تحصيل شحن'&&x.m===M),
  'المخزون':()=>D.products.map(p=>{const q_=i=>sum(buys(p.id,i),x=>x.qty),out=sum(D.inv.filter(i=>i.pid===p.id&&(i.st===1||i.st===2)),i=>i.qty);return row(`<b>${h(p.name)}</b><br>متعبي ${q_('herb')-out}، فارغ ${q_('empty')-q_('herb')}، استيكر ${q_('stick')-q_('herb')}<br>تكلفة العلبة ${$(unit(p.id))}`)}).join('')+form('buy',[['pid','المنتج',prods()],['item','الصنف',Object.entries(ITEMS)],['qty','الكمية','number'],['v','إجمالي السعر','number'],['date','التاريخ','date',today()]],'تسجيل شراء',d=>db.collection('tx').add({...d,t:'شراء',qty:+d.qty,v:+d.v,m:d.date.slice(0,7)}))+txList(x=>x.t==='شراء'),
  'المرتبات':()=>{const l=D.members.filter(u=>u.role!=='owner'&&u.active),o=l.map(u=>[u.id,u.name]);
@@ -133,6 +137,7 @@ app.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(t.id==='who'){who=t.value;render()}
  else if(t.id==='q'){q=t.value;render()}
  else if(d.st)run(()=>setStatus(D.inv.find(i=>i.id===d.st),+t.value,false));
+ else if(d.ship)run(async()=>{const i=D.inv.find(i=>i.id===d.ship),v=toNum(t.value||0);if(!(v>=0))throw Error('اكتب سعر شحن صحيح');await db.doc('inv/'+i.id).update({ship:v});if(i.st>1)await setStatus({...i,ship:v},i.st,i.self);msg='الشحن اتحفظ: '+$(v)})
  else if(d.arr)run(()=>db.doc('members/'+d.u).update({[d.arr]:firebase.firestore.FieldValue[t.checked?'arrayUnion':'arrayRemove'](t.value)}));
  else if(d.f)run(()=>{const v=d.f==='pid'?t.value:+t.value;if(d.f==='pct'&&D.members.find(u=>u.id===d.u).role!=='emp'&&sum(D.members.filter(u=>(u.role==='partner'||u.role==='assist')&&u.id!==d.u),u=>u.pct)+v>100)throw Error('مجموع نسب الشركاء والمديرين المساعدين هيعدي 100%');return db.doc('members/'+d.u).update({[d.f]:v})});
 });
