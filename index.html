@@ -2,7 +2,8 @@
 <style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#121712;color:#e6ede6;font:15px Cairo,Tahoma,sans-serif}main{max-width:780px;margin:auto;padding:12px}
 button,input,select{font:inherit;color:inherit;background:#1c231d;border:1px solid #2f3a31;border-radius:8px;padding:8px}button{cursor:pointer}form button,.on{background:#58b368;color:#06200c}
 form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}label{display:grid;font-size:13px}nav{display:none;position:fixed;top:0;bottom:0;right:0;width:240px;overflow-y:auto;flex-direction:column;gap:6px;padding:12px;background:#1c231d;border-left:2px solid #58b368;z-index:9}nav.open{display:flex}#burger{float:right;margin-left:10px;font-size:20px}
-.row{background:#1c231d;border:1px solid #2f3a31;border-radius:10px;padding:10px;margin-bottom:8px}.bad{color:#e8665a}</style></head><body><main id="app">جاري التحميل…</main>
+.row{background:#1c231d;border:1px solid #2f3a31;border-radius:10px;padding:10px;margin-bottom:8px}.bad{color:#e8665a}label{min-width:0}form input,form select{width:100%;min-width:0}
+</style></head><body><main id="app">جاري التحميل…</main>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
@@ -50,7 +51,7 @@ function net(pid){
 }
 function cash(){
  const t=k=>sum(D.tx.filter(x=>x.t===k),x=>x.v);
- return received()+sum(D.inv.filter(i=>i.st===2&&i.self),i=>i.price)+t('رأس مال')+t('تمويل داخل')+t('إيراد آخر')-t('مصروف')-t('شراء')-t('سداد تمويل')-t('سحب الإدارة')-sum(D.pay,p=>p.v);
+ return received()+sum(D.inv.filter(i=>i.st===2&&i.self),i=>i.price-i.ship)+t('رأس مال')+t('تمويل داخل')+t('إيراد آخر')-t('مصروف')-t('شراء')-t('سداد تمويل')-t('سحب الإدارة')-sum(D.pay,p=>p.v);
 }
 const shareOf=u=>Math.max(0,net())*(+u.pct||0)/100;
 
@@ -60,7 +61,7 @@ async function setStatus(i,st,self,recost){
  const u=D.members.find(x=>x.id===i.by),c=st>=2?((!recost&&costOf(i))||unit(i.pid)*i.qty):0;
  // المرتجع: العلب بترجع المخزون، فمفيش تكلفة بضاعة
  const keep=st===3?0:c,com=st===2&&u&&u.role==='emp'?Math.max(0,i.price-i.ship-c)*(+u.pct||0)/100:0;
- const b=db.batch();b.update(db.doc('inv/'+i.id),{st,self,com,...(self?{ship:0}:{})});
+ const b=db.batch();b.update(db.doc('inv/'+i.id),{st,self,com,...(self?{ship:i.ship||0}:{})});
  st>=2?b.set(db.doc('costs/'+i.id),{c:keep}):b.delete(db.doc('costs/'+i.id));await b.commit();
 }
 const V={
@@ -78,7 +79,7 @@ const V={
   return f+`<input id="q" value="${h(q)}" placeholder="بحث"> <select id="who">${sel([['','كل المستخدمين'],...people],who)}</select><p>${ST.map((t,k)=>t+': '+l.filter(i=>i.st===k).length).join(' | ')}</p>`+l.map(i=>{
    const edit=fin()||(is('تعديل')&&i.st===0);
    return row(`<b>#${i.no} ${h(i.name)}</b> — ${ST[i.st]}${i.self?' (سلّمناها بنفسنا)':''}<br>${h(i.phone)}${i.phone2?' / '+h(i.phone2):''}، ${h(i.addr)}<br>${h(nm('products',i.pid))} × ${i.qty}، ${$(i.price)}${i.ship?`<br>شحن ${$(i.ship)}، الصافي بعد الشحن ${$((i.st===3?0:i.price)-i.ship)}`:''}<br><b>ضافها: ${h(i.byName)}</b><br><small>${i.date} ${h(i.note)}</small><br>`+
-   (fin()?`<select data-st="${i.id}">${sel(ST.map((t,k)=>[String(k),t]),String(i.st))}</select> `+(i.st!==2?act('سلّمتها بنفسي',()=>setStatus({...i,ship:0},2,true)):'')+(i.self?'':` الشحن <input type="text" inputmode="decimal" data-ship="${i.id}" value="${i.ship||''}" placeholder="0" style="width:80px">`):'')+
+   (fin()?`<select data-st="${i.id}">${sel(ST.map((t,k)=>[String(k),t]),String(i.st))}</select> `+(i.st!==2?act('سلّمتها بنفسي',()=>setStatus({...i,ship:0},2,true)):'')+(` ${i.self?'تكلفة التوصيل':'الشحن'} <input type="text" inputmode="decimal" data-ship="${i.id}" value="${i.ship||''}" placeholder="0" style="width:90px">`):'')+
    (edit?act('تعديل',()=>{ed=i.id;scrollTo(0,0)}):'')+(is('حذف')?act('حذف',async()=>{if(confirm('تحذف الفاتورة؟')){await db.doc('inv/'+i.id).delete();if(fin())await db.doc('costs/'+i.id).delete();log('حذف فاتورة '+i.no)}}):''))}).join('');
  },
  'الملخص':()=>{const open=D.inv.filter(i=>i.st<2);
