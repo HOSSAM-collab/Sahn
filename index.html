@@ -3,6 +3,7 @@
 button,input,select{font:inherit;color:inherit;background:#1c231d;border:1px solid #2f3a31;border-radius:8px;padding:8px}button{cursor:pointer}form button,.on{background:#58b368;color:#06200c}
 form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}label{display:grid;font-size:13px}nav{display:none;position:fixed;top:0;bottom:0;right:0;width:240px;overflow-y:auto;flex-direction:column;gap:6px;padding:12px;background:#1c231d;border-left:2px solid #58b368;z-index:9}nav.open{display:flex}#burger{float:right;margin-left:10px;font-size:20px}
 .row{background:#1c231d;border:1px solid #2f3a31;border-radius:10px;padding:10px;margin-bottom:8px}.bad{color:#e8665a}label{min-width:0}form input,form select{width:100%;min-width:0}
+[hidden]{display:none!important}
 </style><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 body{background:radial-gradient(circle at top,#1d3326,#0e1411 420px) fixed #0e1411;line-height:1.7}
@@ -39,7 +40,7 @@ const nm=(l,i)=>(D[l].find(x=>x.id===i)||{}).name||'—';
 const row=a=>`<div class="row">${a}</div>`;
 const act=(t,f)=>{A[++n]=f;return `<button type="button" data-a="${n}">${t}</button>`};
 const sel=(l,v)=>l.map(([k,t])=>`<option value="${h(k)}" ${k===v?'selected':''}>${h(t)}</option>`).join('');
-const form=(k,fields,btn,f)=>{F[k]=f;return `<form data-k="${k}">`+fields.map(([nm_,l,t,v])=>`<label>${l}${Array.isArray(t)?`<select name="${nm_}">${sel(t,v)}</select>`:`<input name="${nm_}" type="${t||'text'}" value="${h(v??'')}" ${t==='number'?'min="0" step="any"':''} ${nm_==='note'||nm_==='phone2'?'':'required'}>`}</label>`).join('')+`<button>${btn}</button></form>`};
+const form=(k,fields,btn,f)=>{F[k]=f;return `<form data-k="${k}">`+fields.map(([nm_,l,t,v])=>`<label>${l}${Array.isArray(t)?`<select name="${nm_}">${sel(t,v)}</select>`:`<input name="${nm_}" type="${t||'text'}" value="${h(v??'')}" ${t==='number'?'min="0" step="any"':''} ${nm_==='note'||nm_==='phone2'||nm_==='qty'||nm_==='qm'||nm_==='qf'?'':'required'}>`}</label>`).join('')+`<button>${btn}</button></form>`};
 const prods=()=>D.products.filter(p=>me.role==='emp'?p.id===me.pid:me.role==='partner'?(me.pids||[]).includes(p.id):true).map(p=>[p.id,p.name]);
 const log=a=>db.collection('log').add({a,u:me.name,t:Date.now()});
 
@@ -57,7 +58,7 @@ const adj=(u,t)=>sum(D.adj.filter(a=>a.uid===u.id&&a.m===M&&a.t===t),a=>a.v);
 const dim=()=>{const [y,m]=M.split('-');return new Date(+y,+m,0).getDate()};
 const days=()=>{const t=today(),c=t.slice(0,7);return M<c?dim():M>c?0:+t.slice(8)};
 const dayPay=u=>(+u.salary||0)/dim();
-const addDed=(u,d)=>db.collection('adj').add({uid:u.id,pid:u.pid||'',m:M,t:'ded',v:d.t==='days'?dayPay(u)*toNum(d.v):toNum(d.v),note:(d.t==='days'?'غياب '+d.v+' يوم، ':'')+d.note});
+const addDed=(u,d)=>db.collection('adj').add({uid:u.id,pid:u.pid||'',m:M,t:'ded',v:d.t==='days'?dayPay(u)*toNum(d.v):toNum(d.v),note:new Date().toLocaleString('ar-EG',{day:'numeric',month:'numeric',hour:'numeric',minute:'2-digit'})+' — '+(d.t==='days'?'غياب '+d.v+' يوم، ':'')+d.note});
 const info=u=>`المرتب ${$(+u.salary||0)}، أجر اليوم ${$(dayPay(u))}<br>المستحق من المرتب لحد ${days()} يوم: ${$(dayPay(u)*days())}<br>نسبة الفواتير ${$(due(u)-base(u))}<br>بونص ${$(adj(u,'bonus'))}، خصومات ${$(adj(u,'ded'))}`;
 const dedList=u=>D.adj.filter(a=>a.uid===u.id&&a.m===M&&a.t==='ded').map(a=>`<br><small class="bad">خصم ${$(a.v)} ${h(a.note)}</small> ${me.role==='owner'?act('حذف الخصم',async()=>{if(confirm('تحذف خصم '+$(a.v)+'؟'))await db.doc('adj/'+a.id).delete()}):''}`).join('');
 async function setPass(u){
@@ -115,6 +116,12 @@ function mgmt(){
  return out;
 }
 
+// فاتورة ممكن يكون فيها رجالي ونسائي مع بعض
+const qOf=(i,k)=>i.parts?(i.parts[k]||0):((i.kind||'')===k?i.qty:0);
+const costFor=i=>i.parts?sum(Object.keys(i.parts),k=>unit(i.pid,k)*i.parts[k]):costFor(i);
+const qtyText=i=>i.parts?Object.entries(i.parts).filter(x=>x[1]).map(x=>x[0]+' × '+x[1]).join(' + '):(i.kind||'')+' × '+i.qty;
+function syncKinds(){app.querySelectorAll('form[data-k^=inv]').forEach(f=>{const p=D.products.find(x=>x.id===(f.pid?f.pid.value:D.inv.find(i=>i.id===ed)?.pid));f.qm.parentNode.hidden=f.qf.parentNode.hidden=!p?.variants;f.qty.parentNode.hidden=!!p?.variants})}
+
 // الشاشات
 async function setStatus(i,st,self,recost){
  self=st===2&&!!self;
@@ -127,18 +134,20 @@ async function setStatus(i,st,self,recost){
 const V={
  'الفواتير':()=>{
   const e=D.inv.find(i=>i.id===ed)||{},can=ed||is('إضافة');
-  const f=can?form('inv'+(ed||''),[['name','اسم العميل','',e.name],['phone','الموبايل','tel',e.phone],['phone2','رقم تاني (اختياري)','tel',e.phone2],['addr','العنوان','',e.addr],...(ed?[]:[['pid','المنتج',choices()]]),['qty','عدد العلب','number',e.qty||1],['price','المطلوب تحصيله','number',e.price],['note','ملاحظات','',e.note]],ed?'حفظ التعديل':'إضافة الطرد',async d=>{
-   const v={name:d.name,phone:d.phone,phone2:d.phone2||'',addr:d.addr,qty:+d.qty,price:+d.price,note:d.note};
-   if(ed){await db.doc('inv/'+ed).update(v);if(fin()&&e.st>1)await setStatus({...e,...v},e.st,e.self,e.qty!==v.qty);ed=null;return}
+  const f=can?form('inv'+(ed||''),[['name','اسم العميل','',e.name],['phone','الموبايل','tel',e.phone],['phone2','رقم تاني (اختياري)','tel',e.phone2],['addr','العنوان','',e.addr],...(ed?[]:[['pid','المنتج',prods()]]),['qty','عدد العلب','number',e.qty||1],['qm','عدد الرجالي','number',ed?qOf(e,'رجالي'):''],['qf','عدد النسائي','number',ed?qOf(e,'نسائي'):''],['price','المطلوب تحصيله','number',e.price],['note','ملاحظات','',e.note]],ed?'حفظ التعديل':'إضافة الطرد',async d=>{
+   const pr=D.products.find(x=>x.id===(ed?e.pid:d.pid)),parts=pr?.variants?{'رجالي':+d.qm||0,'نسائي':+d.qf||0}:null,count=parts?parts['رجالي']+parts['نسائي']:+d.qty;
+   if(!(count>0))throw Error('اكتب عدد العلب');
+   const v={...(parts?{parts,kind:''}:{}),name:d.name,phone:d.phone,phone2:d.phone2||'',addr:d.addr,qty:count,price:+d.price,note:d.note};
+   if(ed){await db.doc('inv/'+ed).update(v);if(fin()&&e.st>1)await setStatus({...e,...v},e.st,e.self,e.qty!==v.qty||!!v.parts);ed=null;return}
    if(!d.pid)throw Error('مفيش منتج متاح');
    const c=db.doc('meta/counter');
-   await db.runTransaction(async t=>{const no=((await t.get(c)).data()||{}).n+1||1;t.set(c,{n:no});const [pid,kind='']=d.pid.split('|');t.set(db.collection('inv').doc(),{...v,no,pid,kind,by:me.id,byName:me.name,st:0,collected:false,ship:0,com:0,date:today(),m:today().slice(0,7)})});
+   await db.runTransaction(async t=>{const no=((await t.get(c)).data()||{}).n+1||1;t.set(c,{n:no});const pid=d.pid;t.set(db.collection('inv').doc(),{...v,no,pid,by:me.id,byName:me.name,st:0,collected:false,ship:0,com:0,date:today(),m:today().slice(0,7)})});
   }):'';
   const l=D.inv.filter(i=>i.m===M&&`${i.no} ${i.name} ${i.phone} ${i.phone2||''} ${i.addr}`.includes(q)).filter(i=>!who||i.by===who).sort((a,b)=>b.no-a.no);
   const people=[...new Map(D.inv.map(i=>[i.by,i.byName]))];
   return f+`<input id="q" value="${h(q)}" placeholder="بحث"> <select id="who">${sel([['','كل المستخدمين'],...people],who)}</select><p>${ST.map((t,k)=>t+': '+l.filter(i=>i.st===k).length).join(' | ')}</p>`+l.map(i=>{
    const edit=fin()||(is('تعديل')&&i.st===0);
-   return (h_=>h_.replace('class="row"',`class="row s${i.st}"`))(row(`<b>#${i.no} ${h(i.name)}</b> — ${ST[i.st]}${i.self?' (سلّمناها بنفسنا)':''}<br>${h(i.phone)}${i.phone2?' / '+h(i.phone2):''}، ${h(i.addr)}<br>${h(nm('products',i.pid))} ${h(i.kind||'')} × ${i.qty}، ${$(i.price)}${i.ship?`<br>شحن ${$(i.ship)}، الصافي بعد الشحن ${$((i.st===3?0:i.price)-i.ship)}`:''}<br><b>ضافها: ${h(i.byName)}</b><br><small>${i.date} ${h(i.note)}</small><br>`+
+   return (h_=>h_.replace('class="row"',`class="row s${i.st}"`))(row(`<b>#${i.no} ${h(i.name)}</b> — ${ST[i.st]}${i.self?' (سلّمناها بنفسنا)':''}<br>${h(i.phone)}${i.phone2?' / '+h(i.phone2):''}، ${h(i.addr)}<br>${h(nm('products',i.pid))} ${h(qtyText(i))}، ${$(i.price)}${i.ship?`<br>شحن ${$(i.ship)}، الصافي بعد الشحن ${$((i.st===3?0:i.price)-i.ship)}`:''}<br><b>ضافها: ${h(i.byName)}</b><br><small>${i.date} ${h(i.note)}</small><br>`+
    (fin()?`<select data-st="${i.id}">${sel(ST.map((t,k)=>[String(k),t]),String(i.st))}</select> `+(i.st!==2?act('سلّمتها بنفسي',()=>setStatus({...i,ship:0},2,true)):'')+(` ${i.self?'تكلفة التوصيل':'الشحن'} <input type="text" inputmode="decimal" data-ship="${i.id}" value="${i.ship||''}" placeholder="0" style="width:90px">`):'')+
    (edit?act('تعديل',()=>{ed=i.id;scrollTo(0,0)}):'')+(is('حذف')?act('حذف',async()=>{if(confirm('تحذف الفاتورة؟')){await db.doc('inv/'+i.id).delete();if(fin())await db.doc('costs/'+i.id).delete();log('حذف فاتورة '+i.no)}}):'')))}).join('');
  },
@@ -152,7 +161,7 @@ const V={
   const q_=(p,i,k)=>sum(buys(p,i,k),x=>x.qty),allHerb=sum(D.tx.filter(x=>x.item==='herb'),x=>x.qty),emptyLeft=q_('','empty')-allHerb;
   const add=(d,item,sel_)=>{const [pid,kind='']=sel_.split('|');return db.collection('tx').add({t:'شراء',item,pid,kind,qty:+d.qty,v:+d.v,date:d.date,m:d.date.slice(0,7)})};
   const F_=[['qty','العدد','number'],['v','إجمالي السعر','number'],['date','التاريخ','date',today()]];
-  return row(`العبوات الفارغة المتبقية: <b class="${emptyLeft<=5?'bad':''}">${emptyLeft}</b>`)+D.products.flatMap(p=>kindsOf(p).map(k=>{const out=sum(D.inv.filter(i=>i.pid===p.id&&(i.kind||'')===k&&(i.st===1||i.st===2)),i=>i.qty);return row(`<b>${h(p.name)} ${k}</b><br>متعبي جاهز ${q_(p.id,'herb',k)-out}، استيكر ${q_(p.id,'stick',k)-q_(p.id,'herb',k)}<br>تكلفة العلبة ${$(unit(p.id,k))}`)})).join('')
+  return row(`العبوات الفارغة المتبقية: <b class="${emptyLeft<=5?'bad':''}">${emptyLeft}</b>`)+D.products.flatMap(p=>kindsOf(p).map(k=>{const out=sum(D.inv.filter(i=>i.pid===p.id&&(i.st===1||i.st===2)),i=>qOf(i,k));return row(`<b>${h(p.name)} ${k}</b><br>متعبي جاهز ${q_(p.id,'herb',k)-out}، استيكر ${q_(p.id,'stick',k)-q_(p.id,'herb',k)}<br>تكلفة العلبة ${$(unit(p.id,k))}`)})).join('')
   +'<h3>١) شراء عبوات فارغة</h3>'+form('bempty',F_,'تسجيل العبوات',d=>add(d,'empty','all'))
   +'<h3>٢) شراء استيكر</h3>'+form('bstick',[['pid','النوع',choices()],...F_],'تسجيل الاستيكر',d=>add(d,'stick',d.pid))
   +'<h3>٣) تعبئة أعشاب</h3>'+form('fill',[['pid','النوع',choices()],['v','سعر الأعشاب','number'],['qty','ملت كام علبة','number'],['date','التاريخ','date',today()]],'تسجيل التعبئة',d=>{
@@ -200,12 +209,14 @@ function render(){
  else{if(!tabs().includes(tab))tab='الفواتير';out=`<b>${h(me.name)} (${RL[me.role]})</b> <input type="month" id="m" value="${M}"> ${act('خروج',()=>auth.signOut())}<nav class="${menuOpen?'open':''}"><button type="button" data-menu>✕ إغلاق</button>${tabs().map(t=>act(t,()=>{tab=t;ed=null;menuOpen=false}).replace('<button',t===tab?'<button class="on"':'<button')).join('')}</nav>`+V[tab]()}
  app.innerHTML=`${me&&!setup?'<button type="button" id="burger" data-menu aria-label="القائمة">☰</button>':''}<h1>شركة كليوبترا</h1><p class="bad">${h(msg)}</p>`+out;
  app.querySelectorAll('form').forEach(f=>{for(const[k,v]of Object.entries(keep[f.dataset.k]||{}))if(f[k]&&v)f[k].value=v});
+ syncKinds();
  if(fk)app.querySelector(`[data-k="${fk}"] [name="${focus}"]`)?.focus();
 }
 const run=async f=>{msg='';try{await f()}catch(e){msg=e.code?'العملية فشلت: '+e.code:e.message}render()};
 app.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f)),b=f.querySelector('button');b.disabled=true;run(async()=>{const k=f.dataset.k;await F[k](d);const cur=app.querySelector(`[data-k="${k}"]`);if(cur)cur.dataset.k='done'}).finally(()=>b.disabled=false)});
 app.addEventListener('click',e=>{if(e.target.hasAttribute('data-menu')){menuOpen=!menuOpen;app.querySelector('nav').classList.toggle('open',menuOpen);return}const a=e.target.dataset.a;if(a)run(A[a])});
 app.addEventListener('change',e=>{const t=e.target,d=t.dataset;
+ if(t.name==='pid')syncKinds();
  if(t.id==='m'){M=t.value||M;publish();render()}
  else if(t.id==='who'){who=t.value;render()}
  else if(t.id==='q'){q=t.value;render()}
