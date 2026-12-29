@@ -56,10 +56,10 @@ const paid=(u,kind)=>sum(D.pay.filter(p=>p.uid===u.id&&p.m===M&&(!kind||p.kind==
 const adj=(u,t)=>sum(D.adj.filter(a=>a.uid===u.id&&a.m===M&&a.t===t),a=>a.v);
 // المرتب بيتحسب يوم بيوم من أول الشهر
 const dim=()=>{const [y,m]=M.split('-');return new Date(+y,+m,0).getDate()};
-const days=()=>{const t=today(),c=t.slice(0,7);return M<c?dim():M>c?0:+t.slice(8)};
+const days=u=>{const t=today(),c=t.slice(0,7),end=M<c?dim():M>c?0:+t.slice(8),from=u?.start||'';if(!from)return end;const m=from.slice(0,7);return M<m?0:M>m?end:Math.max(0,end-from.slice(8)+1)};
 const dayPay=u=>(+u.salary||0)/dim();
 const addDed=(u,d)=>db.collection('adj').add({uid:u.id,pid:u.pid||'',m:M,t:'ded',v:d.t==='days'?dayPay(u)*toNum(d.v):toNum(d.v),note:new Date().toLocaleString('ar-EG',{day:'numeric',month:'numeric',hour:'numeric',minute:'2-digit'})+' — '+(d.t==='days'?'غياب '+d.v+' يوم، ':'')+d.note});
-const info=u=>`المرتب ${$(+u.salary||0)}، أجر اليوم ${$(dayPay(u))}<br>المستحق من المرتب لحد ${days()} يوم: ${$(dayPay(u)*days())}<br>نسبة الفواتير ${$(due(u)-base(u))}<br>بونص ${$(adj(u,'bonus'))}، خصومات ${$(adj(u,'ded'))}`;
+const info=u=>`المرتب ${$(+u.salary||0)}، أجر اليوم ${$(dayPay(u))}<br>المستحق من المرتب (${days(u)} يوم${u.start?'، من '+u.start:''}): ${$(dayPay(u)*days(u))}<br>نسبة الفواتير ${$(due(u)-base(u))}<br>بونص ${$(adj(u,'bonus'))}، خصومات ${$(adj(u,'ded'))}`;
 const dedList=u=>D.adj.filter(a=>a.uid===u.id&&a.m===M&&a.t==='ded').map(a=>`<br><small class="bad">خصم ${$(a.v)} ${h(a.note)}</small> ${me.role==='owner'?act('حذف الخصم',async()=>{if(confirm('تحذف خصم '+$(a.v)+'؟'))await db.doc('adj/'+a.id).delete()}):''}`).join('');
 async function setPass(u){
  const p=prompt('كلمة السر الجديدة لـ '+u.name+' (8 على الأقل)');if(p===null)return;
@@ -72,7 +72,7 @@ async function removeUser(u){
  const r=await fetch('/api/password',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await auth.currentUser.getIdToken()},body:JSON.stringify({uid:u.id,action:'delete'})});
  if(!r.ok)throw Error('الحذف فشل ('+r.status+')');msg='المستخدم اتحذف';
 }
-const base=u=>dayPay(u)*days()+adj(u,'bonus')-adj(u,'ded');
+const base=u=>dayPay(u)*days(u)+adj(u,'bonus')-adj(u,'ded');
 const got=i=>i.st===2&&i.m===M;
 // اللي لي عند شركة الشحن = (المتسلم - شحنه) - شحن المرتجع - اللي استلمته
 const courierNet=()=>sum(D.inv.filter(i=>i.st===2&&!i.self),i=>i.price-i.ship)-sum(D.inv.filter(i=>i.st===3),i=>i.ship);
@@ -170,12 +170,13 @@ const V={
    return add(d,'herb',d.pid)})
   +'<h3>السجل</h3>'+txList(x=>x.t==='شراء')},
  'المرتبات':()=>{const l=D.members.filter(u=>u.role!=='owner'&&u.active),o=l.map(u=>[u.id,u.name]);
-  return form('adj',[['uid','الشخص',o],['t','النوع',[['bonus','بونص'],['ded','خصم مبلغ'],['days','خصم أيام'],['adv','سلفة']]],['v','القيمة','number'],['note','السبب']],'تسجيل',d=>{const u=l.find(x=>x.id===d.uid);if(d.t==='adv')return db.collection('pay').add({uid:u.id,m:M,v:+d.v,kind:'سلفة',note:d.note,pid:u.pid||'',s:u.role==='partner'?0:+d.v});if(d.t!=='bonus')return addDed(u,d);return db.collection('adj').add({uid:u.id,pid:u.pid||'',m:M,t:'bonus',v:+d.v,note:d.note})})+l.map(u=>{
+  const reset=me.role==='owner'?'<h3>تصفير المرتبات وبدء الحساب من جديد</h3>'+form('startall',[['date','ابدأ حساب المرتب من يوم','date',new Date(Date.parse(today())+864e5).toISOString().slice(0,10)]],'تطبيق على كل الموظفين',async d=>{if(!confirm('المرتب هيتحسب للكل من '+d.date+'، تمام؟'))return;const b=db.batch();l.filter(u=>u.role!=='partner').forEach(u=>b.update(db.doc('members/'+u.id),{start:d.date}));await b.commit();msg='اتطبق'}):'';
+  return reset+form('adj',[['uid','الشخص',o],['t','النوع',[['bonus','بونص'],['ded','خصم مبلغ'],['days','خصم أيام'],['adv','سلفة']]],['v','القيمة','number'],['note','السبب']],'تسجيل',d=>{const u=l.find(x=>x.id===d.uid);if(d.t==='adv')return db.collection('pay').add({uid:u.id,m:M,v:+d.v,kind:'سلفة',note:d.note,pid:u.pid||'',s:u.role==='partner'?0:+d.v});if(d.t!=='bonus')return addDed(u,d);return db.collection('adj').add({uid:u.id,pid:u.pid||'',m:M,t:'bonus',v:+d.v,note:d.note})})+l.map(u=>{
    const total=u.role==='partner'?shareOf(u):due(u)+(u.role==='assist'?shareOf(u):0),left=Math.round((total-paid(u))*100)/100;
    return row(`<b>${h(u.name)}</b> (${RL[u.role]})<br>${u.role==='partner'?'':info(u)+dedList(u)+'<br>'}المستحق ${$(total)}، اتصرف ${$(paid(u))}، الباقي ${$(left)} `+(left>0?act('صرف الباقي',async()=>{if(confirm('تصرف '+$(left)+'؟'))await db.collection('pay').add({uid:u.id,m:M,v:left,kind:'صرف',pid:u.pid||'',s:u.role==='partner'?0:Math.max(0,Math.min(left,base(u)-sum(D.pay.filter(p=>p.uid===u.id&&p.m===M),p=>p.s||0)))})}):''))}).join('');},
  'موظفيني':()=>{const l=D.members.filter(u=>u.role==='emp'&&u.active);if(!l.length)return row('مفيش موظفين على منتجاتك');return form('pded',[['uid','الموظف',l.map(u=>[u.id,u.name])],['t','نوع الخصم',[['days','غياب (أيام)'],['amt','مبلغ']]],['v','العدد أو المبلغ','number'],['note','السبب']],'تسجيل الخصم',d=>{if(!(toNum(d.v)>0))throw Error('اكتب قيمة صحيحة');if(confirm('الخصم مش هتقدر تمسحه، متأكد؟'))return addDed(l.find(u=>u.id===d.uid),d)})+l.map(u=>row(`<b>${h(u.name)}</b><br>${info(u)}<br>المستحق ${$(due(u))}${dedList(u)}<br>${act('تغيير كلمة السر',()=>setPass(u))}`)).join('')},
  'المستخدمين':()=>form('user',[['name','الاسم'],['login','اسم الدخول'],['pass','كلمة السر (8+)','password'],['role','الدور',[['emp','موظف'],['partner','شريك'],...(me.role==='owner'?[['assist','مدير مساعد']]:[])]]],'إضافة حساب',d=>createUser(d,d.role))+D.members.filter(u=>u.role!=='owner'&&(me.role==='owner'||u.role!=='assist')).map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]}) ${u.active?'':'<span class="bad">موقوف</span>'} ${me.role==='owner'?act('كلمة السر',()=>setPass(u))+' '+act('حذف',()=>removeUser(u)):''} ${act(u.active?'إيقاف':'تشغيل',()=>db.doc('members/'+u.id).update({active:!u.active}))}<br>`+
-   (u.role==='emp'?`المنتج <select data-u="${u.id}" data-f="pid">${sel([['','—'],...prods()],u.pid)}</select> المرتب <input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}"> `:'')+(u.role==='assist'?`المرتب <input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}"> `:'')+`${u.role==='emp'?'نسبته من كل فاتورة مستلمة':'نسبته من صافي الربح'} % <input type="number" min="0" max="100" data-u="${u.id}" data-f="pct" value="${u.pct||0}">`+
+   (u.role==='emp'?`المنتج <select data-u="${u.id}" data-f="pid">${sel([['','—'],...prods()],u.pid)}</select> المرتب <input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}"> بداية المرتب <input type="date" data-u="${u.id}" data-f="start" value="${u.start||''}"> `:'')+(u.role==='assist'?`المرتب <input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}"> `:'')+`${u.role==='emp'?'نسبته من كل فاتورة مستلمة':'نسبته من صافي الربح'} % <input type="number" min="0" max="100" data-u="${u.id}" data-f="pct" value="${u.pct||0}">`+
    (u.role==='partner'?'<br>منتجاته: '+D.products.map(p=>chk(u,'pids',p.id,p.name)).join(' '):'')+'<br>صلاحياته: '+(u.role==='assist'?PERMS:['إضافة','تعديل']).map(p=>chk(u,'perms',p,p)).join(' '))).join(''),
  'المنتجات':()=>form('prod',[['name','اسم المنتج'],['v','النوع',[['','نوع واحد'],['1','رجالي ونسائي']]]],'إضافة',d=>db.collection('products').add({name:d.name,variants:!!d.v}))+D.products.map(p=>row(`<b>${h(p.name)}</b> — ${p.variants?'رجالي ونسائي':'نوع واحد'} ${act(p.variants?'خليه نوع واحد':'خليه رجالي ونسائي',()=>db.doc('products/'+p.id).update({variants:!p.variants}))}`)).join(''),
  'نصيبي':()=>{const s=D.shares.find(x=>x.m===M)||{v:0};return row(`نسبتك ${me.pct||0}%<br>نصيبك <b>${$(s.v)}</b><br>اتصرف ${$(paid(me))}<br><small>بيتحدث لما المدير يفتح السيستم</small>`)+(me.role==='partner'?D.members.filter(u=>u.role==='emp').map(u=>row('موظف: '+h(u.name))).join(''):row(`مرتبك ${$(+me.salary||0)}<br>المستحق مع النسبة ${$(base(me)+s.v)}`))},
@@ -192,7 +193,7 @@ async function createUser(d,role){
  const email='u_'+Math.random().toString(36).slice(2,12)+'@sahn.local',a=role==='owner'?auth:sec;
  if(role==='owner')setup=2;
  const id=(await a.createUserWithEmailAndPassword(email,d.pass)).user.uid,b=db.batch();
- b.set(db.doc('members/'+id),{name:d.name,login,role,active:true,salary:0,pct:0,pid:'',pids:[],perms:role==='emp'?['إضافة']:[]});
+ b.set(db.doc('members/'+id),{name:d.name,login,role,active:true,start:today(),salary:0,pct:0,pid:'',pids:[],perms:role==='emp'?['إضافة']:[]});
  b.set(db.doc('logins/'+login),{email});if(role==='owner')b.set(db.doc('meta/setup'),{done:true});
  await b.commit();if(role==='owner'){setup=false;start(auth.currentUser)}else await sec.signOut();
 }
@@ -223,7 +224,7 @@ app.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(d.st)run(()=>setStatus(D.inv.find(i=>i.id===d.st),+t.value,false));
  else if(d.ship)run(async()=>{const i=D.inv.find(i=>i.id===d.ship),v=toNum(t.value||0);if(!(v>=0))throw Error('اكتب سعر شحن صحيح');await db.doc('inv/'+i.id).update({ship:v});if(i.st>1)await setStatus({...i,ship:v},i.st,i.self);msg='الشحن اتحفظ: '+$(v)})
  else if(d.arr)run(()=>db.doc('members/'+d.u).update({[d.arr]:firebase.firestore.FieldValue[t.checked?'arrayUnion':'arrayRemove'](t.value)}));
- else if(d.f)run(()=>{const v=d.f==='pid'?t.value:+t.value;if(d.f==='pct'&&D.members.find(u=>u.id===d.u).role!=='emp'&&sum(D.members.filter(u=>(u.role==='partner'||u.role==='assist')&&u.id!==d.u),u=>u.pct)+v>100)throw Error('مجموع نسب الشركاء والمديرين المساعدين هيعدي 100%');return db.doc('members/'+d.u).update({[d.f]:v})});
+ else if(d.f)run(()=>{const v=d.f==='pid'||d.f==='start'?t.value:+t.value;if(d.f==='pct'&&D.members.find(u=>u.id===d.u).role!=='emp'&&sum(D.members.filter(u=>(u.role==='partner'||u.role==='assist')&&u.id!==d.u),u=>u.pct)+v>100)throw Error('مجموع نسب الشركاء والمديرين المساعدين هيعدي 100%');return db.doc('members/'+d.u).update({[d.f]:v})});
 });
 let timer;
 function publish(){ // المدير بينشر نصيب كل شريك
