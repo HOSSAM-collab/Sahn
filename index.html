@@ -162,7 +162,16 @@ const V={
   'شركة الشحن':()=>{const L=(t,f)=>{const l=D.inv.filter(i=>!i.self&&f(i));return `${t}: ${l.length} طرد، شحن <b>${$(sum(l,i=>i.ship))}</b><br>`};
   const noShip=D.inv.filter(i=>!i.self&&i.st>1&&!i.ship).length;
   return row('<b>الشحن اللي شركة الشحن أخدته</b><br>'+L('المستلمة',i=>i.st===2)+L('المرتجعة',i=>i.st===3)+L('الإجمالي',i=>i.st>1)+L('لسه في الطريق (ما اتخصمش)',i=>i.st===1)+(noShip?`<span class="bad">${noShip} طرد متسلم أو مرتجع من غير سعر شحن</span>`:''))+row(`تمن المستلم ${$(sum(D.inv.filter(i=>i.st===2&&!i.self),i=>i.price))}، ناقص شحن المستلم والمرتجع<br>صافي المستحق من أول يوم: ${$(courierNet())}<br>حصّلت: ${$(received())}<br>فاضلي: <b>${$(owed())}</b>`)+form('recv',[['v','المبلغ اللي استلمته','number'],['date','التاريخ','date',today()],['note','ملاحظات']],'تسجيل المبلغ',d=>{const v=+d.v;if(!(v>0))throw Error('اكتب مبلغ صحيح');if(v>owed()&&!confirm('المبلغ أكبر من الباقي، تسجله؟'))return;return db.collection('tx').add({t:'تحصيل شحن',v,date:d.date,note:d.note,m:d.date.slice(0,7)})})+txList(x=>x.t==='تحصيل شحن')},
- 'المصروفات':()=>form('tx',[['t','النوع',TX.map(t=>[t,t])],['cat','التصنيف',['إعلانات','مواصلات','هوالك','أخرى'].map(t=>[t,t])],['pid','على',[['all','كل المنتجات'],...prods()]],['v','المبلغ','number'],['date','التاريخ','date',today()],['note','بيان']],'إضافة',d=>db.collection('tx').add({...d,v:+d.v,m:d.date.slice(0,7)}))+txList(x=>x.t!=='شراء'&&x.t!=='تحصيل شحن'&&x.m===M),
+ 'المصروفات':()=>{
+  const t=k=>sum(D.tx.filter(x=>x.t===k),x=>x.v);
+  const IN=[['رأس مال',t('رأس مال')],['تمويل داخل',t('تمويل داخل')],['إيراد آخر',t('إيراد آخر')],['تحصيل من شركة الشحن',received()],['طرود سلمتها بنفسك',sum(D.inv.filter(i=>i.st===2&&i.self),i=>i.price-i.ship)]];
+  const OUT=[['مصروف',t('مصروف')],['سداد تمويل',t('سداد تمويل')],['سحب الإدارة',t('سحب الإدارة')],['مشتريات البضاعة',t('شراء')],['مرتبات وسلف وأنصبة اتصرفت',sum(D.pay,p=>p.v)]];
+  const box=(title,l)=>row(`<b>${title} (من أول يوم)</b>`+l.map(x=>`<br>${x[0]}: ${$(x[1])}`).join('')+`<br><b>الإجمالي: ${$(sum(l,x=>x[1]))}</b>`);
+  const part=(key,title,types,extra)=>'<h3>'+title+'</h3>'+form(key,[['t','النوع',types.map(x=>[x,x])],...extra,['v','المبلغ','number'],['date','التاريخ','date',today()],['note','بيان']],'إضافة',d=>db.collection('tx').add({pid:'all',...d,v:+d.v,m:d.date.slice(0,7)}))+txList(x=>types.includes(x.t)&&x.m===M);
+  return row(`رصيد الخزنة: <b>${$(cash())}</b>`)+box('⬆️ داخل',IN)+box('⬇️ خارج',OUT)
+   +part('txin','⬆️ إضافة فلوس داخلة',['رأس مال','تمويل داخل','إيراد آخر'],[])
+   +part('txout','⬇️ إضافة فلوس خارجة',['مصروف','سداد تمويل','سحب الإدارة'],[['cat','التصنيف (للمصروف)',['إعلانات','مواصلات','هوالك','أخرى'].map(x=>[x,x])],['pid','على',[['all','كل المنتجات'],...prods()]]])
+   +txList(x=>x.t==='أرباح لرأس المال'&&x.m===M)},
  'المخزون':()=>{
   const q_=(p,i,k)=>sum(buys(p,i,k),x=>x.qty),allHerb=sum(D.tx.filter(x=>x.item==='herb'),x=>x.qty),emptyLeft=q_('','empty')-allHerb;
   const add=(d,item,sel_)=>{const [pid,kind='']=sel_.split('|');return db.collection('tx').add({t:'شراء',item,pid,kind,qty:+d.qty,v:+d.v,date:d.date,m:d.date.slice(0,7)})};
