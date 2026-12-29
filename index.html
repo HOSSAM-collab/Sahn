@@ -67,7 +67,7 @@ async function setPass(u){
  const r=await fetch('/api/password',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await auth.currentUser.getIdToken()},body:JSON.stringify({uid:u.id,password:p})});
  if(!r.ok)throw Error('تغيير كلمة السر فشل ('+r.status+')');msg='كلمة السر اتغيرت';
 }
-const payList=u=>D.pay.filter(p=>p.uid===u.id&&p.m===M).map(p=>`<br><small>${h(p.kind)} ${$(p.v)}</small> ${me.role==='owner'?act('إلغاء الصرف',async()=>{if(confirm('تلغي '+p.kind+' '+$(p.v)+'؟ المبلغ هيرجع للخزنة'))await db.doc('pay/'+p.id).delete()}):''}`).join('');
+const payList=u=>D.pay.filter(p=>p.uid===u.id&&p.m===M).map(p=>`<br><small>${h(p.kind)} ${$(p.v)}</small> ${p.locked?'✔ مؤكد':me.role==='owner'?act('تأكيد الصرف',async()=>{if(confirm('تأكد صرف '+$(p.v)+'؟ بعدها مش هتقدر تلغيه'))await db.doc('pay/'+p.id).update({locked:true})})+' '+act('إلغاء الصرف',async()=>{if(confirm('تلغي '+p.kind+' '+$(p.v)+'؟ المبلغ هيرجع للخزنة'))await db.doc('pay/'+p.id).delete()}):''}`).join('');
 async function removeUser(u){
  if(!confirm('تحذف '+u.name+' نهائي؟ مش هينفع ترجعه'))return;
  const r=await fetch('/api/password',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await auth.currentUser.getIdToken()},body:JSON.stringify({uid:u.id,action:'delete'})});
