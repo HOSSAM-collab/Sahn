@@ -29,7 +29,7 @@ firebase.initializeApp(C);
 const auth=firebase.auth(),db=firebase.firestore(),sec=firebase.initializeApp(C,'sec').auth();
 const app=document.getElementById('app'),ST=['جديد','اتشحن','اتسلم','مرتجع'],RL={owner:'المدير',assist:'مدير مساعد',partner:'شريك',emp:'موظف'},PERMS=['إضافة','تعديل','حذف','مالية','مستخدمين'];
 const TX=['مصروف','رأس مال','تمويل داخل','سداد تمويل','إيراد آخر','سحب الإدارة'],ITEMS={herb:'تعبئة أعشاب',empty:'عبوات فارغة',stick:'استيكر',flyer:'فلاير'};
-let D,me,tab='الفواتير',M=today().slice(0,7),msg='',q='',ed=null,subs=[],setup=false,menuOpen=false,who='',F={},A={},n=0;
+let D,me,tab='الفواتير',M=today().slice(0,7),msg='',q='',ed=null,subs=[],setup=false,menuOpen=false,who='',fs='',F={},A={},n=0;
 function today(){return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'})}
 const h=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // يقبل الأرقام العربي والهندي
@@ -130,7 +130,7 @@ async function setStatus(i,st,self,recost){
  self=st===2&&!!self;
  const u=D.members.find(x=>x.id===i.by),c=st>=2?((!recost&&costOf(i))||costFor(i)):0;
  // المرتجع: العلب بترجع المخزون، فمفيش تكلفة بضاعة
- const keep=st===3?avg('','flyer'):c,com=st===2&&u&&u.role==='emp'?Math.max(0,i.price-i.ship-c)*(+u.pct||0)/100:0;
+ const keep=st===3?avg('','flyer'):c,com=st===2&&u&&u.role==='emp'?i.price*(+u.pct||0)/100:0;
  const b=db.batch();b.update(db.doc('inv/'+i.id),{st,self,com,...(self?{ship:i.ship||0}:{})});
  st>=2?b.set(db.doc('costs/'+i.id),{c:keep}):b.delete(db.doc('costs/'+i.id));await b.commit();
 }
@@ -147,8 +147,10 @@ const V={
    await db.runTransaction(async t=>{const no=((await t.get(c)).data()||{}).n+1||1;t.set(c,{n:no});const pid=d.pid;t.set(db.collection('inv').doc(),{...v,no,pid,by:me.id,byName:me.name,st:0,collected:false,ship:0,com:0,date:today(),m:today().slice(0,7)})});
   }):'';
   const l=D.inv.filter(i=>i.m===M&&`${i.no} ${i.name} ${i.phone} ${i.phone2||''} ${i.addr}`.includes(q)).filter(i=>!who||i.by===who).sort((a,b)=>b.no-a.no);
-  const people=[...new Map(D.inv.map(i=>[i.by,i.byName]))];
-  return f+`<input id="q" value="${h(q)}" placeholder="بحث"> <select id="who">${sel([['','كل المستخدمين'],...people],who)}</select><p>${ST.map((t,k)=>t+': '+l.filter(i=>i.st===k).length).join(' | ')}</p>`+l.map(i=>{
+  // المدير يشوف كل المستخدمين، والشريك مستخدمين منتجه بس
+  const people=[...new Map([...(me.role==='partner'?[me]:[]),...D.members].map(u=>[u.id,u.name]).concat(D.inv.map(i=>[i.by,i.byName])))];
+  const tabsSt=[['','الكل',l.length],...ST.map((t,k)=>[k,t,l.filter(i=>i.st===k).length])].map(([k,t,c])=>act(t+' ('+c+')',()=>{fs=k}).replace('<button',fs===k?'<button class="on"':'<button')).join(' ');
+  return f+`<input id="q" value="${h(q)}" placeholder="بحث"> ${me.role==='emp'?'':`<select id="who">${sel([['','كل المستخدمين'],...people],who)}</select>`}<p>${tabsSt}</p>`+l.filter(i=>fs===''||i.st===fs).map(i=>{
    const edit=fin()||(is('تعديل')&&i.st===0);
    return (h_=>h_.replace('class="row"',`class="row s${i.st}"`))(row(`<b>#${i.no} ${h(i.name)}</b> — ${ST[i.st]}${i.self?' (سلّمناها بنفسنا)':''}<br>${h(i.phone)}${i.phone2?' / '+h(i.phone2):''}، ${h(i.addr)}<br>${h(nm('products',i.pid))} ${h(qtyText(i))}، ${$(i.price)}${i.ship?`<br>شحن ${$(i.ship)}، الصافي بعد الشحن ${$((i.st===3?0:i.price)-i.ship)}`:''}<br>${fin()?`<small>${costText(i)}</small><br>`:''}<b>ضافها: ${h(i.byName)}</b><br><small>${i.date} ${h(i.note)}</small><br>`+
    (fin()?`<select data-st="${i.id}">${sel(ST.map((t,k)=>[String(k),t]),String(i.st))}</select> `+(i.st!==2?act('سلّمتها بنفسي',()=>setStatus({...i,ship:0},2,true)):'')+(` ${i.self?'تكلفة التوصيل':'الشحن'} <input type="text" inputmode="decimal" data-ship="${i.id}" value="${i.ship||''}" placeholder="0" style="width:90px">`):'')+
@@ -238,7 +240,7 @@ function publish(){ // المدير بينشر نصيب كل شريك
 }
 const watch=(key,ref)=>subs.push(ref.onSnapshot(s=>{D[key]=s.docs.map(x=>({id:x.id,...x.data()}));publish();render()},e=>{msg='مشكلة في قراءة '+key+': '+e.code;render()}));
 function start(user){
- subs.forEach(f=>f());subs=[];me=null;ed=null;q='';who='';D={members:[],products:[],inv:[],tx:[],costs:[],adj:[],pay:[],shares:[]};
+ subs.forEach(f=>f());subs=[];me=null;ed=null;q='';who='';fs='';D={members:[],products:[],inv:[],tx:[],costs:[],adj:[],pay:[],shares:[]};
  if(!user)return render();
  let sig;
  subs.push(db.doc('members/'+user.uid).onSnapshot(s=>{
