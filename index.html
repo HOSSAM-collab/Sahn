@@ -59,7 +59,7 @@ const days=()=>{const t=today(),c=t.slice(0,7);return M<c?dim():M>c?0:+t.slice(8
 const dayPay=u=>(+u.salary||0)/dim();
 const addDed=(u,d)=>db.collection('adj').add({uid:u.id,pid:u.pid||'',m:M,t:'ded',v:d.t==='days'?dayPay(u)*toNum(d.v):toNum(d.v),note:(d.t==='days'?'غياب '+d.v+' يوم، ':'')+d.note});
 const info=u=>`المرتب ${$(+u.salary||0)}، أجر اليوم ${$(dayPay(u))}<br>المستحق من المرتب لحد ${days()} يوم: ${$(dayPay(u)*days())}<br>نسبة الفواتير ${$(due(u)-base(u))}<br>بونص ${$(adj(u,'bonus'))}، خصومات ${$(adj(u,'ded'))}`;
-const dedList=u=>D.adj.filter(a=>a.uid===u.id&&a.m===M&&a.t==='ded').map(a=>`<br><small class="bad">خصم ${$(a.v)} ${h(a.note)}</small>`).join('');
+const dedList=u=>D.adj.filter(a=>a.uid===u.id&&a.m===M&&a.t==='ded').map(a=>`<br><small class="bad">خصم ${$(a.v)} ${h(a.note)}</small> ${me.role==='owner'?act('حذف الخصم',async()=>{if(confirm('تحذف خصم '+$(a.v)+'؟'))await db.doc('adj/'+a.id).delete()}):''}`).join('');
 async function setPass(u){
  const p=prompt('كلمة السر الجديدة لـ '+u.name+' (8 على الأقل)');if(p===null)return;
  if(p.length<8)throw Error('كلمة السر قصيرة');
