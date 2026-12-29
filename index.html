@@ -3,6 +3,21 @@
 button,input,select{font:inherit;color:inherit;background:#1c231d;border:1px solid #2f3a31;border-radius:8px;padding:8px}button{cursor:pointer}form button,.on{background:#58b368;color:#06200c}
 form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}label{display:grid;font-size:13px}nav{display:none;position:fixed;top:0;bottom:0;right:0;width:240px;overflow-y:auto;flex-direction:column;gap:6px;padding:12px;background:#1c231d;border-left:2px solid #58b368;z-index:9}nav.open{display:flex}#burger{float:right;margin-left:10px;font-size:20px}
 .row{background:#1c231d;border:1px solid #2f3a31;border-radius:10px;padding:10px;margin-bottom:8px}.bad{color:#e8665a}label{min-width:0}form input,form select{width:100%;min-width:0}
+</style><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+body{background:radial-gradient(circle at top,#1d3326,#0e1411 420px) fixed #0e1411;line-height:1.7}
+h1{margin:4px 0 8px;padding:10px 14px;border-radius:16px;background:linear-gradient(135deg,#1f6b45,#58b368);color:#fff;font-size:22px;font-weight:800;text-align:center}
+h1::before{content:"👑 "}h3{color:#8fdc9d;margin:18px 0 8px}
+#burger{padding:10px 16px;margin-top:4px;border-radius:14px;background:#58b368;color:#06200c;border:0}
+button,input,select{border-radius:12px;padding:10px 12px}
+input:focus,select:focus{outline:2px solid #58b368;border-color:transparent}
+button:active{transform:scale(.97)}
+form{background:#17201a;border:1px solid #2b3a30;border-radius:18px;padding:12px;gap:10px}
+form button{grid-column:1/-1;font-weight:800;border:0;background:linear-gradient(135deg,#3f9d5a,#6fd083)}
+.row{background:#18211b;border-color:#2b3a30;border-radius:16px;padding:14px;box-shadow:0 6px 18px #0006;border-right:4px solid #58b368}
+.row.s0{border-right-color:#8a96a3}.row.s1{border-right-color:#e8b04b}.row.s2{border-right-color:#58b368}.row.s3{border-right-color:#e8665a}
+.row button,.row select{margin:4px 0 0 4px}
+nav{background:#121a14;box-shadow:-8px 0 30px #0009}nav button{text-align:right;padding:12px}nav .on{font-weight:800}
 </style></head><body><main id="app">جاري التحميل…</main>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
@@ -35,7 +50,20 @@ const unit=pid=>avg(pid,'herb')+avg(pid,'empty')+avg(pid,'stick');
 const costOf=i=>(D.costs.find(c=>c.id===i.id)||{}).c||0;
 const paid=(u,kind)=>sum(D.pay.filter(p=>p.uid===u.id&&p.m===M&&(!kind||p.kind===kind)),p=>p.v);
 const adj=(u,t)=>sum(D.adj.filter(a=>a.uid===u.id&&a.m===M&&a.t===t),a=>a.v);
-const base=u=>(+u.salary||0)+adj(u,'bonus')-adj(u,'ded');
+// المرتب بيتحسب يوم بيوم من أول الشهر
+const dim=()=>{const [y,m]=M.split('-');return new Date(+y,+m,0).getDate()};
+const days=()=>{const t=today(),c=t.slice(0,7);return M<c?dim():M>c?0:+t.slice(8)};
+const dayPay=u=>(+u.salary||0)/dim();
+const addDed=(u,d)=>db.collection('adj').add({uid:u.id,pid:u.pid||'',m:M,t:'ded',v:d.t==='days'?dayPay(u)*toNum(d.v):toNum(d.v),note:(d.t==='days'?'غياب '+d.v+' يوم، ':'')+d.note});
+const info=u=>`المرتب ${$(+u.salary||0)}، أجر اليوم ${$(dayPay(u))}<br>المستحق من المرتب لحد ${days()} يوم: ${$(dayPay(u)*days())}<br>نسبة الفواتير ${$(due(u)-base(u))}<br>بونص ${$(adj(u,'bonus'))}، خصومات ${$(adj(u,'ded'))}`;
+const dedList=u=>D.adj.filter(a=>a.uid===u.id&&a.m===M&&a.t==='ded').map(a=>`<br><small class="bad">خصم ${$(a.v)} ${h(a.note)}</small>`).join('');
+async function setPass(u){
+ const p=prompt('كلمة السر الجديدة لـ '+u.name+' (8 على الأقل)');if(p===null)return;
+ if(p.length<8)throw Error('كلمة السر قصيرة');
+ const r=await fetch('/api/password',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await auth.currentUser.getIdToken()},body:JSON.stringify({uid:u.id,password:p})});
+ if(!r.ok)throw Error('تغيير كلمة السر فشل ('+r.status+')');msg='كلمة السر اتغيرت';
+}
+const base=u=>dayPay(u)*days()+adj(u,'bonus')-adj(u,'ded');
 const got=i=>i.st===2&&i.m===M;
 // اللي لي عند شركة الشحن = (المتسلم - شحنه) - شحن المرتجع - اللي استلمته
 const courierNet=()=>sum(D.inv.filter(i=>i.st===2&&!i.self),i=>i.price-i.ship)-sum(D.inv.filter(i=>i.st===3),i=>i.ship);
@@ -78,9 +106,9 @@ const V={
   const people=[...new Map(D.inv.map(i=>[i.by,i.byName]))];
   return f+`<input id="q" value="${h(q)}" placeholder="بحث"> <select id="who">${sel([['','كل المستخدمين'],...people],who)}</select><p>${ST.map((t,k)=>t+': '+l.filter(i=>i.st===k).length).join(' | ')}</p>`+l.map(i=>{
    const edit=fin()||(is('تعديل')&&i.st===0);
-   return row(`<b>#${i.no} ${h(i.name)}</b> — ${ST[i.st]}${i.self?' (سلّمناها بنفسنا)':''}<br>${h(i.phone)}${i.phone2?' / '+h(i.phone2):''}، ${h(i.addr)}<br>${h(nm('products',i.pid))} × ${i.qty}، ${$(i.price)}${i.ship?`<br>شحن ${$(i.ship)}، الصافي بعد الشحن ${$((i.st===3?0:i.price)-i.ship)}`:''}<br><b>ضافها: ${h(i.byName)}</b><br><small>${i.date} ${h(i.note)}</small><br>`+
+   return (h_=>h_.replace('class="row"',`class="row s${i.st}"`))(row(`<b>#${i.no} ${h(i.name)}</b> — ${ST[i.st]}${i.self?' (سلّمناها بنفسنا)':''}<br>${h(i.phone)}${i.phone2?' / '+h(i.phone2):''}، ${h(i.addr)}<br>${h(nm('products',i.pid))} × ${i.qty}، ${$(i.price)}${i.ship?`<br>شحن ${$(i.ship)}، الصافي بعد الشحن ${$((i.st===3?0:i.price)-i.ship)}`:''}<br><b>ضافها: ${h(i.byName)}</b><br><small>${i.date} ${h(i.note)}</small><br>`+
    (fin()?`<select data-st="${i.id}">${sel(ST.map((t,k)=>[String(k),t]),String(i.st))}</select> `+(i.st!==2?act('سلّمتها بنفسي',()=>setStatus({...i,ship:0},2,true)):'')+(` ${i.self?'تكلفة التوصيل':'الشحن'} <input type="text" inputmode="decimal" data-ship="${i.id}" value="${i.ship||''}" placeholder="0" style="width:90px">`):'')+
-   (edit?act('تعديل',()=>{ed=i.id;scrollTo(0,0)}):'')+(is('حذف')?act('حذف',async()=>{if(confirm('تحذف الفاتورة؟')){await db.doc('inv/'+i.id).delete();if(fin())await db.doc('costs/'+i.id).delete();log('حذف فاتورة '+i.no)}}):''))}).join('');
+   (edit?act('تعديل',()=>{ed=i.id;scrollTo(0,0)}):'')+(is('حذف')?act('حذف',async()=>{if(confirm('تحذف الفاتورة؟')){await db.doc('inv/'+i.id).delete();if(fin())await db.doc('costs/'+i.id).delete();log('حذف فاتورة '+i.no)}}):'')))}).join('');
  },
  'الملخص':()=>{const open=D.inv.filter(i=>i.st<2);
   return row(`رصيد الخزنة: <b>${$(cash())}</b><br>صافي ربح الشهر: <b>${$(net())}</b><br>باقي لي عند شركة الشحن: <b>${$(owed())}</b><br>طلبات لسه ما اتسلمتش: ${$(sum(open,i=>i.price))}`)+D.products.map(p=>row(h(p.name)+': '+$(net(p.id)))).join('');},
@@ -101,15 +129,16 @@ const V={
    return add(d,'herb',d.pid)})
   +'<h3>السجل</h3>'+txList(x=>x.t==='شراء')},
  'المرتبات':()=>{const l=D.members.filter(u=>u.role!=='owner'&&u.active),o=l.map(u=>[u.id,u.name]);
-  return form('adj',[['uid','الشخص',o],['t','النوع',[['bonus','بونص'],['ded','خصم مبلغ'],['days','خصم أيام'],['adv','سلفة']]],['v','القيمة','number'],['note','السبب']],'تسجيل',d=>{const u=l.find(x=>x.id===d.uid);if(d.t==='adv')return db.collection('pay').add({uid:u.id,m:M,v:+d.v,kind:'سلفة',note:d.note});return db.collection('adj').add({uid:u.id,m:M,t:d.t==='bonus'?'bonus':'ded',v:d.t==='days'?(+u.salary||0)/30*d.v:+d.v,note:d.note})})+l.map(u=>{
+  return form('adj',[['uid','الشخص',o],['t','النوع',[['bonus','بونص'],['ded','خصم مبلغ'],['days','خصم أيام'],['adv','سلفة']]],['v','القيمة','number'],['note','السبب']],'تسجيل',d=>{const u=l.find(x=>x.id===d.uid);if(d.t==='adv')return db.collection('pay').add({uid:u.id,m:M,v:+d.v,kind:'سلفة',note:d.note});if(d.t!=='bonus')return addDed(u,d);return db.collection('adj').add({uid:u.id,pid:u.pid||'',m:M,t:'bonus',v:+d.v,note:d.note})})+l.map(u=>{
    const total=u.role==='partner'?shareOf(u):due(u)+(u.role==='assist'?shareOf(u):0),left=Math.round((total-paid(u))*100)/100;
-   return row(`<b>${h(u.name)}</b> (${RL[u.role]})<br>المستحق ${$(total)}، اتصرف ${$(paid(u))}، الباقي ${$(left)} `+(left>0?act('صرف الباقي',async()=>{if(confirm('تصرف '+$(left)+'؟'))await db.collection('pay').add({uid:u.id,m:M,v:left,kind:'صرف'})}):''))}).join('');},
- 'المستخدمين':()=>form('user',[['name','الاسم'],['login','اسم الدخول'],['pass','كلمة السر (8+)','password'],['role','الدور',[['emp','موظف'],['partner','شريك'],...(me.role==='owner'?[['assist','مدير مساعد']]:[])]]],'إضافة حساب',d=>createUser(d,d.role))+D.members.filter(u=>u.role!=='owner'&&(me.role==='owner'||u.role!=='assist')).map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]}) ${u.active?'':'<span class="bad">موقوف</span>'} ${act(u.active?'إيقاف':'تشغيل',()=>db.doc('members/'+u.id).update({active:!u.active}))}<br>`+
+   return row(`<b>${h(u.name)}</b> (${RL[u.role]})<br>${u.role==='partner'?'':info(u)+dedList(u)+'<br>'}المستحق ${$(total)}، اتصرف ${$(paid(u))}، الباقي ${$(left)} `+(left>0?act('صرف الباقي',async()=>{if(confirm('تصرف '+$(left)+'؟'))await db.collection('pay').add({uid:u.id,m:M,v:left,kind:'صرف'})}):''))}).join('');},
+ 'موظفيني':()=>{const l=D.members.filter(u=>u.role==='emp'&&u.active);if(!l.length)return row('مفيش موظفين على منتجاتك');return form('pded',[['uid','الموظف',l.map(u=>[u.id,u.name])],['t','نوع الخصم',[['days','غياب (أيام)'],['amt','مبلغ']]],['v','العدد أو المبلغ','number'],['note','السبب']],'تسجيل الخصم',d=>{if(!(toNum(d.v)>0))throw Error('اكتب قيمة صحيحة');if(confirm('الخصم مش هتقدر تمسحه، متأكد؟'))return addDed(l.find(u=>u.id===d.uid),d)})+l.map(u=>row(`<b>${h(u.name)}</b><br>${info(u)}<br>المستحق ${$(due(u))}${dedList(u)}<br>${act('تغيير كلمة السر',()=>setPass(u))}`)).join('')},
+ 'المستخدمين':()=>form('user',[['name','الاسم'],['login','اسم الدخول'],['pass','كلمة السر (8+)','password'],['role','الدور',[['emp','موظف'],['partner','شريك'],...(me.role==='owner'?[['assist','مدير مساعد']]:[])]]],'إضافة حساب',d=>createUser(d,d.role))+D.members.filter(u=>u.role!=='owner'&&(me.role==='owner'||u.role!=='assist')).map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]}) ${u.active?'':'<span class="bad">موقوف</span>'} ${me.role==='owner'?act('كلمة السر',()=>setPass(u)):''} ${act(u.active?'إيقاف':'تشغيل',()=>db.doc('members/'+u.id).update({active:!u.active}))}<br>`+
    (u.role==='emp'?`المنتج <select data-u="${u.id}" data-f="pid">${sel([['','—'],...prods()],u.pid)}</select> المرتب <input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}"> `:'')+(u.role==='assist'?`المرتب <input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}"> `:'')+`${u.role==='emp'?'نسبته من كل فاتورة مستلمة':'نسبته من صافي الربح'} % <input type="number" min="0" max="100" data-u="${u.id}" data-f="pct" value="${u.pct||0}">`+
    (u.role==='partner'?'<br>منتجاته: '+D.products.map(p=>chk(u,'pids',p.id,p.name)).join(' '):'')+'<br>صلاحياته: '+(u.role==='assist'?PERMS:['إضافة','تعديل']).map(p=>chk(u,'perms',p,p)).join(' '))).join(''),
  'المنتجات':()=>form('prod',[['name','اسم المنتج']],'إضافة',d=>db.collection('products').add(d))+D.products.map(p=>row(h(p.name))).join(''),
  'نصيبي':()=>{const s=D.shares.find(x=>x.m===M)||{v:0};return row(`نسبتك ${me.pct||0}%<br>نصيبك <b>${$(s.v)}</b><br>اتصرف ${$(paid(me))}<br><small>بيتحدث لما المدير يفتح السيستم</small>`)+(me.role==='partner'?D.members.filter(u=>u.role==='emp').map(u=>row('موظف: '+h(u.name))).join(''):row(`مرتبك ${$(+me.salary||0)}<br>المستحق مع النسبة ${$(base(me)+s.v)}`))},
- 'حسابي':()=>row(`المرتب ${$(+me.salary||0)}<br>بونص ${$(adj(me,'bonus'))}، خصومات ${$(adj(me,'ded'))}<br>المستحق ${$(due(me))}<br>اتصرف ${$(paid(me))}، منه سلف ${$(paid(me,'سلفة'))}`),
+ 'حسابي':()=>row(`${info(me)}${dedList(me)}<br>المستحق ${$(due(me))}<br>اتصرف ${$(paid(me))}، منه سلف ${$(paid(me,'سلفة'))}`),
  'كلمة السر':()=>form('pw',[['old','الحالية','password'],['nw','الجديدة (8+)','password']],'تغيير',async d=>{if(d.nw.length<8)throw Error('كلمة السر قصيرة');const u=auth.currentUser;await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,d.old));await u.updatePassword(d.nw);msg='اتغيرت'})
 };
 const chk=(u,f,v,t)=>`<label style="display:inline"><input type="checkbox" data-u="${u.id}" data-arr="${f}" value="${h(v)}" ${(u[f]||[]).includes(v)?'checked':''}> ${h(t)}</label>`;
@@ -128,7 +157,7 @@ async function createUser(d,role){
 }
 function tabs(){
  if(me.role==='emp')return ['الفواتير','حسابي','كلمة السر'];
- if(me.role==='partner')return ['الفواتير','نصيبي','كلمة السر'];
+ if(me.role==='partner')return ['الفواتير','موظفيني','نصيبي','كلمة السر'];
  return ['الفواتير',...(fin()?['شركة الشحن','الملخص','المصروفات','المخزون','المرتبات']:[]),...(mgr()?['المستخدمين']:[]),...(me.role==='assist'?['نصيبي']:[]),...(me.role==='owner'?['المنتجات']:[]),'كلمة السر'];
 }
 function render(){
@@ -170,9 +199,9 @@ function start(user){
   sig=next;subs.splice(1).forEach(f=>f());const c=k=>db.collection(k),mine=k=>c(k).where('uid','==',me.id);
   watch('products',c('products'));
   if(me.role==='emp'){watch('inv',c('inv').where('by','==',me.id));D.members=[me]}
-  else if(me.role==='partner'){if(me.pids?.length){watch('inv',c('inv').where('pid','in',me.pids));watch('members',c('members').where('role','==','emp').where('pid','in',me.pids))}watch('shares',mine('shares'))}
+  else if(me.role==='partner'){if(me.pids?.length){watch('inv',c('inv').where('pid','in',me.pids));watch('members',c('members').where('role','==','emp').where('pid','in',me.pids))}watch('shares',mine('shares'));if(me.pids?.length)watch('adj',c('adj').where('pid','in',me.pids))}
   else{watch('inv',c('inv'));watch('members',c('members'));if(me.role==='assist')watch('shares',mine('shares'))}
-  if(fin()){['tx','costs','adj','pay'].forEach(k=>watch(k,c(k)))}else{watch('adj',mine('adj'));watch('pay',mine('pay'))}
+  if(fin()){['tx','costs','adj','pay'].forEach(k=>watch(k,c(k)))}else{if(me.role!=='partner')watch('adj',mine('adj'));watch('pay',mine('pay'))}
   render();
  }));
 }
