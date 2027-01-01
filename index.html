@@ -112,6 +112,24 @@ const partBtn=(u,m,max)=>act('صرف جزء',async()=>{
  const v=r2(toNum(t));if(!(v>0)||v>max)throw Error('اكتب مبلغ من 1 لحد '+max);
  const sal=u.role==='partner'?0:at(m,()=>Math.max(0,Math.min(v,r2(base(u)-sum(D.pay.filter(p=>p.uid===u.id&&p.m===m),p=>p.s||0)))));
  await freeze(u,m);await db.collection('pay').add({uid:u.id,m,v,kind:'صرف',pid:u.pid||'',s:sal,date:today()})});
+// نسبة الموظف من كل الفواتير لحد ما تتصرف (الأقدم الأول)
+const comOf=p=>p.kind==='نسبة'?p.v:p.kind==='صرف'?p.v-(p.s??p.v):0;
+function unpaidCom(u){
+ let got_=sum(D.pay.filter(p=>p.uid===u.id),comOf);
+ return D.inv.filter(i=>i.by===u.id&&i.st===2).sort((a,b)=>a.m.localeCompare(b.m)||a.no-b.no).map(i=>{const used=Math.min(got_,i.com||0);got_-=used;return [i,r2((i.com||0)-used)]}).filter(x=>x[1]>0);
+}
+const comText=u=>{
+ const l=unpaidCom(u),took=D.pay.filter(p=>p.uid===u.id&&(p.date||p.m).startsWith(M));
+ return `<details><summary>نسبة لسه ما اتصرفتش: ${$(sum(l,x=>x[1]))} (${l.length} فاتورة)</summary>${l.map(([i,v])=>`#${h(i.no)} ${h(i.name)} <small>${h(i.date)}</small>: ${$(v)}`).join('<br>')}</details><details><summary>أخد في شهر ${M}: ${$(sum(took,p=>p.v))}</summary>${took.map(p=>`${h(p.kind)} ${$(p.v)} <small>${h(p.date||'')}</small>`).join('<br>')}</details>`;
+};
+const comBtn=u=>{
+ const cap=()=>at(today().slice(0,7),()=>r2(Math.min(sum(unpaidCom(u),x=>x[1]),sum(nets(u).rows,x=>x[1]))));
+ return cap()>0?act('صرف النسبة',async()=>{
+  let left=cap();if(!confirm('تصرف نسبة '+$(left)+' لـ '+u.name+'؟'))return;
+  const by_={};for(const [i,v] of unpaidCom(u))by_[i.m]=(by_[i.m]||0)+v;
+  const b=db.batch();for(const m of Object.keys(by_).sort()){const v=r2(Math.min(by_[m],left));if(v>0)b.set(db.collection('pay').doc(),{uid:u.id,m,v,kind:'نسبة',pid:u.pid||'',s:0,date:today()});left=r2(left-v)}
+  await b.commit()}):'';
+};
 const payList=u=>D.pay.filter(p=>p.uid===u.id&&p.m===M).map(p=>`<br><small>${h(p.kind)} ${$(p.v)} ${h(p.date||'')}</small> ${p.locked?'✔ مؤكد':me.role==='owner'?act('تأكيد الصرف',async()=>{if(confirm('تأكد صرف '+$(p.v)+'؟ بعدها مش هتقدر تلغيه'))await db.doc('pay/'+p.id).update({locked:true})})+' '+act('إلغاء الصرف',async()=>{if(confirm('تلغي '+p.kind+' '+$(p.v)+'؟ المبلغ هيرجع للخزنة'))await db.doc('pay/'+p.id).delete()}):''}`).join('');
 // كشف كل الفلوس الداخلة والخارجة من أول يوم
 function ledger(){
@@ -201,7 +219,7 @@ const V={
    const c=db.doc('meta/counter');
    await db.runTransaction(async t=>{const no=((await t.get(c)).data()||{}).n+1||1;t.set(c,{n:no});const pid=d.pid;t.set(db.collection('inv').doc(),{...v,no,pid,by:me.id,byName:me.name,st:0,collected:false,ship:0,com:0,date:today(),m:today().slice(0,7)})});
   }):'';
-  const l=D.inv.filter(i=>i.m===M&&`${i.no} ${i.name} ${i.phone} ${i.phone2||''} ${i.addr}`.includes(q)).filter(i=>!who||i.by===who).sort((a,b)=>b.no-a.no);
+  const l=D.inv.filter(i=>`${i.no} ${i.name} ${i.phone} ${i.phone2||''} ${i.addr}`.includes(q)).filter(i=>!who||i.by===who).sort((a,b)=>b.no-a.no);
   // المدير يشوف كل المستخدمين، والشريك مستخدمين منتجه بس
   const people=[...new Map([...(me.role==='partner'?[me]:[]),...D.members].map(u=>[u.id,u.name]).concat(D.inv.map(i=>[i.by,i.byName])))];
   const tabsSt=[['','الكل',l.length],...ST.map((t,k)=>[k,t,l.filter(i=>i.st===k).length])].map(([k,t,c])=>act(t+' ('+c+')',()=>{fs=k}).replace('<button',fs===k?'<button class="on"':'<button')).join(' ');
@@ -243,14 +261,14 @@ const V={
  'المرتبات':()=>{const l=D.members.filter(u=>u.role!=='owner'&&u.active),o=l.map(u=>[u.id,u.name]);
   return form('adj',[['uid','الشخص',o],['t','النوع',[['bonus','بونص'],['ded','خصم مبلغ'],['days','خصم أيام'],['adv','سلفة']]],['v','القيمة','number'],['note','السبب']],'تسجيل',d=>{const u=l.find(x=>x.id===d.uid);if(d.t==='adv')return db.collection('pay').add({uid:u.id,m:M,v:+d.v,kind:'سلفة',date:today(),note:d.note,pid:u.pid||'',s:u.role==='partner'?0:+d.v});if(d.t!=='bonus')return addDed(u,d);return db.collection('adj').add({uid:u.id,pid:u.pid||'',m:M,t:'bonus',v:+d.v,note:d.note})})+l.map(u=>{
    const total=u.role==='partner'?shareOf(u)+adj(u,'bonus')-adj(u,'ded'):due(u)+(u.role==='assist'?shareOf(u):0),left=Math.round((total-paid(u))*100)/100;
-   return row(`<b>${h(u.name)}</b> (${RL[u.role]})<br>${u.role==='partner'?`نصيبه ${$(shareOf(u))}، بونص ${$(adj(u,'bonus'))}، خصومات ${$(adj(u,'ded'))}`+dedList(u)+'<br>':info(u)+dedList(u)+'<br>'}المستحق ${$(total)}${payList(u)}<br>اتصرف ${$(paid(u))}، الباقي ${$(left)}${arrText(u,true)}${u.role==='emp'?splitText(u):''}<br>`+(u.role==='emp'?payBtn(u,'صرف النسبة',Math.min(split(u).comLeft,nowPay(u)),'نسبة')+' '+payBtn(u,'صرف المرتب',Math.min(split(u).salLeft,nowPay(u)),'مرتب'):nowPay(u)>0?act('صرف الباقي',async()=>{if(confirm('تصرف '+$(nowPay(u))+'؟')){const amt=nowPay(u),m0=M;await freeze(u,m0);await db.collection('pay').add({uid:u.id,m:m0,v:amt,kind:'صرف',pid:u.pid||'',s:u.role==='partner'?0:Math.max(0,Math.min(amt,base(u)-sum(D.pay.filter(p=>p.uid===u.id&&p.m===M),p=>p.s||0)))})}}):'')+(nowPay(u)>0?' '+partBtn(u,M,nowPay(u)):''))}).join('');},
+   return row(`<b>${h(u.name)}</b> (${RL[u.role]})<br>${u.role==='partner'?`نصيبه ${$(shareOf(u))}، بونص ${$(adj(u,'bonus'))}، خصومات ${$(adj(u,'ded'))}`+dedList(u)+'<br>':info(u)+dedList(u)+'<br>'}المستحق ${$(total)}${payList(u)}<br>اتصرف ${$(paid(u))}، الباقي ${$(left)}${arrText(u,true)}${u.role==='emp'?splitText(u)+comText(u):''}<br>`+(u.role==='emp'?comBtn(u)+' '+payBtn(u,'صرف المرتب',Math.min(split(u).salLeft,nowPay(u)),'مرتب'):nowPay(u)>0?act('صرف الباقي',async()=>{if(confirm('تصرف '+$(nowPay(u))+'؟')){const amt=nowPay(u),m0=M;await freeze(u,m0);await db.collection('pay').add({uid:u.id,m:m0,v:amt,kind:'صرف',pid:u.pid||'',s:u.role==='partner'?0:Math.max(0,Math.min(amt,base(u)-sum(D.pay.filter(p=>p.uid===u.id&&p.m===M),p=>p.s||0)))})}}):'')+(nowPay(u)>0?' '+partBtn(u,M,nowPay(u)):''))}).join('');},
  'موظفيني':()=>{const l=D.members.filter(u=>u.role==='emp'&&u.active);if(!l.length)return row('مفيش موظفين على منتجاتك');return form('pded',[['uid','الموظف',l.map(u=>[u.id,u.name])],['t','نوع الخصم',[['days','غياب (أيام)'],['amt','مبلغ']]],['v','العدد أو المبلغ','number'],['note','السبب']],'تسجيل الخصم',d=>{if(!(toNum(d.v)>0))throw Error('اكتب قيمة صحيحة');if(confirm('الخصم مش هتقدر تمسحه، متأكد؟'))return addDed(l.find(u=>u.id===d.uid),d)})+l.map(u=>row(`<b>${h(u.name)}</b><br>${info(u)}<br>المستحق ${$(due(u))}${dedList(u)}<br>${act('تغيير كلمة السر',()=>setPass(u))}`)).join('')},
  'المستخدمين':()=>form('user',[['name','الاسم'],['login','اسم الدخول'],['pass','كلمة السر (8+)','password'],['start','بداية المرتب (للموظف)','date',today()],['role','الدور',[['emp','موظف'],['partner','شريك'],...(me.role==='owner'?[['assist','مدير مساعد']]:[])]]],'إضافة حساب',d=>createUser(d,d.role))+D.members.filter(u=>u.role!=='owner'&&(me.role==='owner'||u.role!=='assist')).map(u=>row(`<b>${h(u.name)}</b> (${RL[u.role]}) ${u.active?'':'<span class="bad">موقوف</span>'} ${me.role==='owner'?act('كلمة السر',()=>setPass(u))+' '+act('حذف',()=>removeUser(u)):''} ${act(u.active?'إيقاف':'تشغيل',()=>db.doc('members/'+u.id).update({active:!u.active}))}<br>`+
    (u.role==='emp'?`المنتج <select data-u="${u.id}" data-f="pid">${sel([['','—'],...prods()],u.pid)}</select> المرتب <input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}"> بداية المرتب <input type="date" data-u="${u.id}" data-f="start" value="${u.start||''}"> `:'')+(u.role==='assist'?`المرتب <input type="number" data-u="${u.id}" data-f="salary" value="${u.salary||0}"> `:'')+`${u.role==='emp'?'نسبته من كل فاتورة مستلمة':'نسبته من صافي الربح'} % <input type="number" min="0" max="100" data-u="${u.id}" data-f="pct" value="${u.pct||0}">`+
    (u.role==='partner'?'<br>منتجاته: '+D.products.map(p=>chk(u,'pids',p.id,p.name)).join(' '):'')+'<br>صلاحياته: '+(u.role==='assist'?PERMS:['إضافة','تعديل']).map(p=>chk(u,'perms',p,p)).join(' '))).join(''),
  'المنتجات':()=>form('prod',[['name','اسم المنتج'],['v','النوع',[['','نوع واحد'],['1','رجالي ونسائي']]]],'إضافة',d=>db.collection('products').add({name:d.name,variants:!!d.v}))+D.products.map(p=>row(`<b>${h(p.name)}</b> — ${p.variants?'رجالي ونسائي':'نوع واحد'} ${act(p.variants?'خليه نوع واحد':'خليه رجالي ونسائي',()=>db.doc('products/'+p.id).update({variants:!p.variants}))}`)).join(''),
  'نصيبي':()=>{const s=D.shares.find(x=>x.m===M)||{v:0};return row(`نسبتك ${me.pct||0}%<br>نصيبك <b>${$(s.v)}</b><br>${(D.myadj||[]).filter(a=>a.m===M||(a.days&&a.m<M&&!D.shares.some(x=>x.m>=a.m&&x.m<M&&x.v>0))).map(a=>`<small>${a.t==='ded'?'خصم':'بونص'} ${$(dedVal(a,me,s.v))} ${h(a.note)}</small><br>`).join('')}المستحق ${$(s.v+sum((D.myadj||[]).filter(a=>a.m===M||(a.days&&a.m<M&&!D.shares.some(x=>x.m>=a.m&&x.m<M&&x.v>0))),a=>a.t==='ded'?-dedVal(a,me,s.v):a.v))}<br>اتصرف ${$(paid(me))}<br><small>بيتحدث لما المدير يفتح السيستم</small>`)+(me.role==='partner'?D.members.filter(u=>u.role==='emp').map(u=>row('موظف: '+h(u.name))).join(''):row(`مرتبك ${$(+me.salary||0)}<br>المستحق مع النسبة ${$(base(me)+s.v)}`))},
- 'حسابي':()=>row(`${info(me)}${dedList(me)}<br>المستحق ${$(due(me))}<br>اتصرف ${$(paid(me))}، منه سلف ${$(paid(me,'سلفة'))}${splitText(me)}${payList(me)}${arrText(me)}`),
+ 'حسابي':()=>row(`${info(me)}${dedList(me)}<br>المستحق ${$(due(me))}<br>اتصرف ${$(paid(me))}، منه سلف ${$(paid(me,'سلفة'))}${splitText(me)}${comText(me)}${payList(me)}${arrText(me)}`),
  'كلمة السر':()=>form('pw',[['old','الحالية','password'],['nw','الجديدة (8+)','password']],'تغيير',async d=>{if(d.nw.length<8)throw Error('كلمة السر قصيرة');const u=auth.currentUser;await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,d.old));await u.updatePassword(d.nw);msg='اتغيرت'})
 };
 const chk=(u,f,v,t)=>`<label style="display:inline"><input type="checkbox" data-u="${u.id}" data-arr="${f}" value="${h(v)}" ${(u[f]||[]).includes(v)?'checked':''}> ${h(t)}</label>`;
