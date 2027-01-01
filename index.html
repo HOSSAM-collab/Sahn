@@ -72,6 +72,15 @@ const split=u=>{const com=due(u)-base(u),comOut=sum(D.pay.filter(p=>p.uid===u.id
 const splitText=u=>{const x=split(u);return `<br>النسبة: ${$(x.com)}، اتصرف ${$(x.comOut)}، الباقي <b>${$(x.comLeft)}</b><br>المرتب بعد البونص والخصم: ${$(base(u))}، اتصرف ${$(paid(u)-x.comOut)}، الباقي <b>${$(x.salLeft)}</b>`};
 const payBtn=(u,label,v,kind)=>v>0?act(label,async()=>{if(confirm(label+' '+$(v)+' لـ '+u.name+'؟'))await db.collection('pay').add({uid:u.id,m:M,v,kind,pid:u.pid||'',s:kind==='نسبة'?0:v,date:today()})}):'';
 const payList=u=>D.pay.filter(p=>p.uid===u.id&&p.m===M).map(p=>`<br><small>${h(p.kind)} ${$(p.v)} ${h(p.date||'')}</small> ${p.locked?'✔ مؤكد':me.role==='owner'?act('تأكيد الصرف',async()=>{if(confirm('تأكد صرف '+$(p.v)+'؟ بعدها مش هتقدر تلغيه'))await db.doc('pay/'+p.id).update({locked:true})})+' '+act('إلغاء الصرف',async()=>{if(confirm('تلغي '+p.kind+' '+$(p.v)+'؟ المبلغ هيرجع للخزنة'))await db.doc('pay/'+p.id).delete()}):''}`).join('');
+// كشف كل الفلوس الداخلة والخارجة من أول يوم
+function ledger(){
+ const del=x=>act('حذف',async()=>{if(confirm('تحذف؟'))await db.doc('tx/'+x.id).delete()});
+ const tx=types=>D.tx.filter(x=>types.includes(x.t)).map(x=>({d:x.date||x.m,v:x.v,del:del(x),text:x.t==='شراء'?'شراء '+ITEMS[x.item]+' × '+x.qty:(x.t==='مصروف'?'مصروف '+(x.cat||''):x.t)+' '+(x.note||'')}));
+ const IN=[...tx(['رأس مال','تمويل داخل','إيراد آخر','تحصيل شحن']),...D.inv.filter(i=>i.st===2&&i.self).map(i=>({d:i.date,v:i.price-i.ship,text:'طرد #'+i.no+' سلمته بنفسك'}))];
+ const OUT=[...tx(['مصروف','سداد تمويل','سحب الإدارة','شراء']),...D.pay.map(p=>({d:p.date||p.m,v:p.v,text:p.kind+' — '+nm('members',p.uid)}))];
+ const list=(title,l)=>`<h3>${title} (${l.length})</h3>`+l.sort((a,b)=>b.d.localeCompare(a.d)).map(x=>row(`<b>${$(x.v)}</b> — ${h(x.text)} <small>${h(x.d)}</small> ${x.del||''}`)).join('');
+ return list('⬆️ تفاصيل الداخل',IN)+list('⬇️ تفاصيل الخارج',OUT);
+}
 async function removeUser(u){
  if(!confirm('تحذف '+u.name+' نهائي؟ مش هينفع ترجعه'))return;
  const r=await fetch('/api/password',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await auth.currentUser.getIdToken()},body:JSON.stringify({uid:u.id,action:'delete'})});
@@ -171,11 +180,11 @@ const V={
   const IN=[['رأس مال',t('رأس مال')],['تمويل داخل',t('تمويل داخل')],['إيراد آخر',t('إيراد آخر')],['تحصيل من شركة الشحن',received()],['طرود سلمتها بنفسك',sum(D.inv.filter(i=>i.st===2&&i.self),i=>i.price-i.ship)]];
   const OUT=[['مصروف',t('مصروف')],['سداد تمويل',t('سداد تمويل')],['سحب الإدارة',t('سحب الإدارة')],['مشتريات البضاعة',t('شراء')],['مرتبات وسلف وأنصبة اتصرفت',sum(D.pay,p=>p.v)]];
   const box=(title,l)=>row(`<b>${title} (من أول يوم)</b>`+l.map(x=>`<br>${x[0]}: ${$(x[1])}`).join('')+`<br><b>الإجمالي: ${$(sum(l,x=>x[1]))}</b>`);
-  const part=(key,title,types,extra)=>'<h3>'+title+'</h3>'+form(key,[['t','النوع',types.map(x=>[x,x])],...extra,['v','المبلغ','number'],['date','التاريخ','date',today()],['note','بيان']],'إضافة',d=>db.collection('tx').add({pid:'all',...d,v:+d.v,m:d.date.slice(0,7)}))+txList(x=>types.includes(x.t)&&x.m===M);
+  const part=(key,title,types,extra)=>'<h3>'+title+'</h3>'+form(key,[['t','النوع',types.map(x=>[x,x])],...extra,['v','المبلغ','number'],['date','التاريخ','date',today()],['note','بيان']],'إضافة',d=>db.collection('tx').add({pid:'all',...d,v:+d.v,m:d.date.slice(0,7)}));
   return row(`رصيد الخزنة: <b>${$(cash())}</b>`)+box('⬆️ داخل',IN)+box('⬇️ خارج',OUT)
    +part('txin','⬆️ إضافة فلوس داخلة',['رأس مال','تمويل داخل','إيراد آخر'],[])
    +part('txout','⬇️ إضافة فلوس خارجة',['مصروف','سداد تمويل','سحب الإدارة'],[['cat','التصنيف (للمصروف)',['إعلانات','مواصلات','هوالك','أخرى'].map(x=>[x,x])],['pid','على',[['all','كل المنتجات'],...prods()]]])
-   +txList(x=>x.t==='أرباح لرأس المال'&&x.m===M)},
+   +ledger()},
  'المخزون':()=>{
   const q_=(p,i,k)=>sum(buys(p,i,k),x=>x.qty),allHerb=sum(D.tx.filter(x=>x.item==='herb'),x=>x.qty),emptyLeft=q_('','empty')-allHerb;
   const add=(d,item,sel_)=>{const [pid,kind='']=sel_.split('|');return db.collection('tx').add({t:'شراء',item,pid,kind,qty:+d.qty,v:+d.v,date:d.date,m:d.date.slice(0,7)})};
